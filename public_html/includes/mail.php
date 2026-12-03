@@ -74,8 +74,12 @@ function mail_headers(?string $boundary = null): string
  *
  * Med $html sendes mailen både som tekst og som HTML; mailprogrammet viser
  * den pæne udgave, og teksten er der til dem, der ikke kan vise HTML.
+ *
+ * $billeder lægger billeder ind i selve mailen: ['logo' => '/sti/til.jpg']
+ * vises i HTML'en med <img src="cid:logo">. De hentes ikke fra nettet, så
+ * mailprogrammet viser dem med det samme i stedet for at blokere dem.
  */
-function mail_send(array $recipients, string $subject, string $body, ?string $html = null): array
+function mail_send(array $recipients, string $subject, string $body, ?string $html = null, array $billeder = []): array
 {
     $config = mail_config();
 
@@ -108,9 +112,7 @@ function mail_send(array $recipients, string $subject, string $body, ?string $ht
             . "Content-Transfer-Encoding: base64\r\n\r\n"
             . chunk_split(base64_encode(str_replace(["\r\n", "\r"], "\n", $body)))
             . "--$graense\r\n"
-            . "Content-Type: text/html; charset=UTF-8\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . chunk_split(base64_encode($html))
+            . mail_html_del($html, $billeder)
             . "--$graense--";
     }
 
@@ -143,4 +145,48 @@ function mail_send(array $recipients, string $subject, string $body, ?string $ht
     }
 
     return ['ok' => $ok, 'failed' => $failed, 'error' => $lastError];
+}
+
+/**
+ * HTML-delen af en mail. Med billeder pakkes HTML'en og billederne sammen
+ * (multipart/related), så <img src="cid:navn"> peger ind i selve mailen.
+ * Et billede, der ikke kan læses, springes over — mailen sendes alligevel.
+ */
+function mail_html_del(string $html, array $billeder): string
+{
+    $htmlDel = "Content-Type: text/html; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($html));
+
+    $dele = [];
+
+    foreach ($billeder as $cid => $sti) {
+        $data = is_readable($sti) ? file_get_contents($sti) : false;
+        $info = $data !== false ? getimagesizefromstring($data) : false;
+
+        if ($info === false) {
+            continue;
+        }
+
+        $navn = basename($sti);
+        $dele[] = 'Content-Type: ' . $info['mime'] . '; name="' . $navn . "\"\r\n"
+            . "Content-Transfer-Encoding: base64\r\n"
+            . 'Content-ID: <' . $cid . ">\r\n"
+            . 'Content-Disposition: inline; filename="' . $navn . "\"\r\n\r\n"
+            . chunk_split(base64_encode($data));
+    }
+
+    if ($dele === []) {
+        return $htmlDel;
+    }
+
+    $graense = 'hbn-rel-' . bin2hex(random_bytes(12));
+    $ud = 'Content-Type: multipart/related; boundary="' . $graense . "\"\r\n\r\n"
+        . "--$graense\r\n" . $htmlDel;
+
+    foreach ($dele as $del) {
+        $ud .= "--$graense\r\n" . $del;
+    }
+
+    return $ud . "--$graense--\r\n";
 }

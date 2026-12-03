@@ -286,12 +286,13 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
         . "af adressen.\n\n"
         . "Åbn dette link:\n"
         . $link . "\n\n"
-        . "Linket virker kun én gang, og kun til dig.
-
-"
+        . "Linket virker kun én gang, og kun til dig.\n\n"
         . "Du vælger selv adgangskode undervejs. Bag login finder du en masse "
         . "informationer om grundejerforeningen, referater, regnskaber, "
-        . "vedtægter og medlemsbilleder.\n\n"
+        . "vedtægter og medlemsbilleder — og du kan selv lægge dine egne "
+        . "billeder op.\n\n"
+        . "Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i "
+        . "foreningen — fra aktiviteter og nyheder til betalinger.\n\n"
         . "Skulle du glemme eller miste din adgang, sender vi dig blot et nyt "
         . "login.\n\n"
         . "Vi glæder os til, at du besøger vores nye side, og til at se dig "
@@ -300,7 +301,8 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
         . "Bestyrelsen\n"
         . "Grundejerforeningen Hesselbjerg Nord";
 
-    $svar = mail_send([$mail], $emne, $tekst, adgang_mail_html($hilsen, $adresse, $link));
+    $svar = mail_send([$mail], $emne, $tekst, adgang_mail_html($hilsen, $adresse, $link),
+        ['logo' => __DIR__ . '/mail-logo.jpg']);
 
     return ($svar['ok'] ?? 0) > 0;
 }
@@ -310,6 +312,7 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
  *
  * Mailprogrammer forstår kun gammeldags HTML: tabeller til layout og
  * style direkte på hvert element — ingen <style>, ingen billeder udefra.
+ * Mærket i toppen er lagt ind i selve mailen (cid:logo, se mail_send).
  */
 function adgang_mail_html(string $hilsen, string $adresse, string $link): string
 {
@@ -326,10 +329,17 @@ function adgang_mail_html(string $hilsen, string $adresse, string $link): string
         .   'style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;'
         .   'font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
 
-        // Toppen
-        . '<tr><td style="background:#1f4e63;padding:26px 32px;">'
-        . '<div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#a9d3e6;">Grundejerforeningen</div>'
-        . '<div style="font-size:24px;font-weight:600;color:#ffffff;margin-top:4px;">Hesselbjerg Nord</div>'
+        // Toppen: mærket, "Grundejerforeningen" i en ramme og navnet —
+        // som på forsiden. Mærket ligger i selve mailen (cid:logo).
+        . '<tr><td align="center" style="background:#1f4e63;padding:30px 32px 28px;text-align:center;">'
+        . '<img src="cid:logo" width="76" height="76" alt="" '
+        .   'style="display:block;margin:0 auto 18px;width:76px;height:76px;border:2px solid #ffffff;'
+        .   'border-radius:18px;">'
+        . '<span style="display:inline-block;padding:6px 18px;border:2px solid #ffffff;'
+        .   'border-radius:30px;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#ffffff;">'
+        .   'Grundejerforeningen</span>'
+        . '<div style="font-size:30px;font-weight:700;letter-spacing:1px;color:#ffffff;margin-top:12px;">'
+        .   'Hesselbjerg Nord</div>'
         . '</td></tr>'
 
         // Brevet
@@ -352,7 +362,9 @@ function adgang_mail_html(string $hilsen, string $adresse, string $link): string
         . '<tr><td style="padding:0 32px 8px;">'
         . '<p style="' . $p . '">Linket virker kun én gang, og kun til dig. '
         .   'Du vælger selv adgangskode undervejs. Bag login finder du en masse '
-        .   'informationer om grundejerforeningen, referater, regnskaber, vedtægter og medlemsbilleder.</p>'
+        .   'informationer om grundejerforeningen, referater, regnskaber, vedtægter og medlemsbilleder — og du kan selv lægge dine egne billeder op.</p>'
+        . '<p style="' . $p . '">Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i '
+        .   'foreningen — fra aktiviteter og nyheder til betalinger.</p>'
         . '<p style="' . $p . '">Skulle du glemme eller miste din adgang, sender vi dig blot et nyt login.</p>'
         . '<p style="' . $p . '">Vi glæder os til, at du besøger vores nye side, og til at se dig i området.</p>'
         . '<p style="' . $p . 'margin-bottom:28px;">Venlig hilsen<br><b>Bestyrelsen</b><br>'
