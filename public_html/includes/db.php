@@ -423,6 +423,19 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // Kassereren kan registrere en betaling via bank. Den har ingen
+    // kortaftale (aftale_id er tom), men stopper årets korttræk for
+    // husstanden ligesom en kortbetaling.
+    $kb = $pdo->query('SHOW COLUMNS FROM kontingent_betaling')->fetchAll(PDO::FETCH_COLUMN, 0);
+
+    if (!in_array('metode', $kb, true)) {
+        $pdo->exec("ALTER TABLE kontingent_betaling
+            MODIFY aftale_id INT NULL DEFAULT NULL,
+            ADD COLUMN metode ENUM('kort', 'bank') NOT NULL DEFAULT 'kort' AFTER beloeb,
+            ADD COLUMN adresse VARCHAR(255) NOT NULL DEFAULT '' AFTER husstand,
+            ADD COLUMN registreret_af VARCHAR(255) NOT NULL DEFAULT '' AFTER kvittering_sendt");
+    }
+
     // ejertjek — ejernavnene fra OIS, hentet én gang om måneden af
     // ejertjek.php. Én række pr. husstand; se includes/ejertjek.php.
     $pdo->exec("

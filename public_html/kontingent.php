@@ -283,6 +283,7 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
                 <td><?php echo $e(kontingent_kr((int)$b['beloeb'])); ?></td>
                 <td>
                   <span class="maerke <?php echo $e($b['status']); ?>"><?php echo $e($statusTekst[$b['status']] ?? $b['status']); ?></span>
+                  <span class="smaat"><?php echo ($b['metode'] ?? 'kort') === 'bank' ? 'via bank' : 'med kort'; ?></span>
                   <?php if ((int)$b['test'] === 1): ?><span class="maerke test">test</span><?php endif; ?>
                 </td>
                 <td><?php echo $e(date('d-m-Y', strtotime((string)($b['afgjort_at'] ?? $b['created_at'])))); ?></td>

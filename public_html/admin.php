@@ -53,6 +53,12 @@ foreach ($huse as $noegle => &$h) {
 }
 unset($h);
 
+// Kontingent: hvilke husstande har betalt i år — med kort eller via bank.
+$kAar = (int)date('Y');
+$kStmt = $pdo->prepare("SELECT DISTINCT husstand FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'");
+$kStmt->execute([':aar' => $kAar]);
+$kBetaltHuse = array_fill_keys($kStmt->fetchAll(PDO::FETCH_COLUMN), true);
+
 /** Personer, der får koden ved en samlet udsendelse: har mail, intet login, aldrig fået en kode. */
 $tilUdsendelse = [];
 
@@ -75,13 +81,17 @@ $filtre = [
     'noter'         => 'med note',
     'uden-beboer'   => 'uden beboer',
     'ejer-forkert'  => 'ejer passer ikke med OIS',
+    'kontingent'    => 'mangler kontingent ' . $kAar,
 ];
 
 // Filteret på ejertjekket ligger her og ikke i admin_filter(), fordi det
 // bruger farven, der er regnet ovenfor.
-$passer = static fn(array $h, string $f): bool => $f === 'ejer-forkert'
-    ? $h['ejertjek']['farve'] === 'nej'
-    : admin_filter($h, $f);
+$passer = static fn(array $h, string $f): bool => match ($f) {
+    'ejer-forkert' => $h['ejertjek']['farve'] === 'nej',
+    // Husstande med beboere, der ikke har betalt årets kontingent.
+    'kontingent' => $h['personer'] !== [] && !isset($kBetaltHuse[$h['noegle']]),
+    default => admin_filter($h, $f),
+};
 
 $antal = [];
 
@@ -192,6 +202,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'september', 'oktober', 'november', 'december'][$maaned] . '.', '', '', 'kontingent');
     }
 
+    // Kassereren registrerer en betaling via bank.
+    if ($handling === 'kontingent-bank') {
+        $hus = admin_hus($pdo, (string)($_POST['k_adresse'] ?? ''));
+        $aar = (int)($_POST['k_aar'] ?? 0);
+        $raa = str_replace(',', '.', str_replace(['.', ' ', 'kr'], '', trim((string)($_POST['k_bank_beloeb'] ?? ''))));
+
+        if ($hus === null || $hus['personer'] === []) {
+            $tilbage('', 'Adressen blev ikke fundet blandt husstandene. Vælg den fra listen.', '', 'kontingent');
+        }
+
+        if ($aar < 2020 || $aar > (int)date('Y') + 1) {
+            $tilbage('', 'Året ser forkert ud.', '', 'kontingent');
+        }
+
+        if (!is_numeric($raa) || (float)$raa <= 0) {
+            $tilbage('', 'Skriv det beløb, der er betalt, fx 1.250,00.', '', 'kontingent');
+        }
+
+        $svar = kontingent_registrer_bank($pdo, $hus, $aar, (int)round((float)$raa * 100), (string)$user['display_name']);
+        $svar['ok']
+            ? $tilbage($hus['adresse'] . ' er registreret som betalt for ' . $aar . ' via bank.', '', '', 'kontingent')
+            : $tilbage('', $svar['fejl'], '', 'kontingent');
+    }
+
+    if ($handling === 'kontingent-bank-slet') {
+        $b = kontingent_slet_bank($pdo, (int)($_POST['betaling_id'] ?? 0));
+        $b
+            ? $tilbage('Bankbetalingen for ' . $b['adresse'] . ' (' . $b['aar'] . ') er fjernet.', '', '', 'kontingent')
+            : $tilbage('', 'Betalingen blev ikke fundet.', '', 'kontingent');
+    }
+
     if ($handling === 'kontingent-afmeld') {
         $stmt = $pdo->prepare("SELECT * FROM kontingent_aftale WHERE id = :id AND status = 'aktiv'");
         $stmt->execute([':id' => (int)($_POST['aftale_id'] ?? 0)]);
@@ -239,8 +280,7 @@ $naesteUdsoegte = min(count($tilUdsoegte), ADMIN_SEND_AD_GANGEN);
 $erUdsoegt = $soeg !== '' || $vis !== '';
 $maeglere = maegler_liste($pdo);
 
-// Kontingent: tal og lister til panelet.
-$kAar = (int)date('Y');
+// Kontingent: tal og lister til panelet. ($kAar og $kBetaltHuse er sat øverst.)
 $kBeloeb = kontingent_beloeb($pdo);
 $kDato = kontingent_traekdato($pdo);
 $kStmt = $pdo->prepare(
@@ -253,12 +293,22 @@ $kStmt->execute([':aar' => $kAar]);
 $kAftaler = $kStmt->fetchAll();
 usort($kAftaler, static fn($a, $b) => strnatcasecmp($a['adresse'], $b['adresse']));
 $kStmt = $pdo->prepare(
-    "SELECT COUNT(*) AS antal, COALESCE(SUM(beloeb), 0) AS sum
+    "SELECT COUNT(*) AS antal, COALESCE(SUM(beloeb), 0) AS sum, COALESCE(SUM(metode = 'bank'), 0) AS bank
        FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
 );
 $kStmt->execute([':aar' => $kAar]);
 $kBetalt = $kStmt->fetch();
-$kOversigt = ['aftaler' => count($kAftaler), 'betalt' => (int)$kBetalt['antal'], 'sum' => (int)$kBetalt['sum']];
+$kOversigt = [
+    'aftaler' => count($kAftaler), 'betalt' => (int)$kBetalt['antal'],
+    'sum' => (int)$kBetalt['sum'], 'bank' => (int)$kBetalt['bank'],
+    'mangler' => $antal['kontingent'],
+];
+$kStmt = $pdo->prepare(
+    "SELECT * FROM kontingent_betaling WHERE metode = 'bank' AND aar >= :aar - 1 ORDER BY aar DESC, adresse"
+);
+$kStmt->execute([':aar' => $kAar]);
+$kBank = $kStmt->fetchAll();
+usort($kBank, static fn($a, $b) => [$b['aar'], 0] <=> [$a['aar'], 0] ?: strnatcasecmp($a['adresse'], $b['adresse']));
 $kStmt = $pdo->prepare(
     "SELECT a.adresse, a.navn, a.mail, a.kort, COUNT(*) AS forsoeg,
             SUBSTRING_INDEX(GROUP_CONCAT(b.fejl ORDER BY b.id DESC SEPARATOR '\n'), '\n', 1) AS fejl
@@ -692,8 +742,11 @@ $kAfviste = $kStmt->fetchAll();
 
       <div class="tal">
         <div class="tal-boks"><b><?php echo $kOversigt['aftaler']; ?></b><span>husstande med kort</span></div>
-        <div class="tal-boks"><b><?php echo $kOversigt['betalt']; ?></b><span>betalt for <?php echo $kAar; ?></span></div>
-        <div class="tal-boks"><b><?php echo $e(kontingent_kr($kOversigt['sum'])); ?></b><span>trukket for <?php echo $kAar; ?></span></div>
+        <div class="tal-boks"><b><?php echo $kOversigt['betalt']; ?></b><span>betalt for <?php echo $kAar; ?><?php
+          echo $kOversigt['bank'] > 0 ? ' (heraf ' . $kOversigt['bank'] . ' via bank)' : ''; ?></span></div>
+        <div class="tal-boks"><b><?php echo $e(kontingent_kr($kOversigt['sum'])); ?></b><span>indbetalt for <?php echo $kAar; ?></span></div>
+        <a class="tal-boks" href="admin.php?vis=kontingent" style="text-decoration:none;"
+           title="Vis husstandene i listen ovenfor"><b><?php echo $kOversigt['mangler']; ?></b><span>mangler at betale for <?php echo $kAar; ?> →</span></a>
         <div class="tal-boks"><b><?php echo count($kAfviste); ?></b><span>afviste kort i <?php echo $kAar; ?></span></div>
       </div>
 
@@ -724,6 +777,67 @@ $kAfviste = $kStmt->fetchAll();
             Et nyt beløb gælder fra næste træk.</span>
         </div>
       </form>
+
+      <h3 style="margin:22px 0 4px;font-size:1rem;">Betalt via bank</h3>
+      <p class="smaat" style="margin-top:0;">Har en husstand betalt ved bankoverførsel, så registrér det her.
+        Så tæller året som betalt, og et tilmeldt kort bliver ikke trukket for det år.</p>
+      <form method="post" class="maegler" style="margin-top:10px;">
+        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+        <div>
+          <label for="k_adresse">Husstand</label>
+          <input id="k_adresse" name="k_adresse" type="text" required list="kontingent-adresser"
+                 placeholder="Skriv eller vælg adressen" autocomplete="off">
+          <datalist id="kontingent-adresser">
+            <?php foreach ($huse as $h): ?>
+              <?php if ($h['personer'] !== []): ?>
+                <option value="<?php echo $e($h['adresse']); ?>"><?php echo isset($kBetaltHuse[$h['noegle']]) ? 'betalt ' . $kAar : ''; ?></option>
+              <?php endif; ?>
+            <?php endforeach; ?>
+          </datalist>
+        </div>
+        <div>
+          <label for="k_aar">År</label>
+          <input id="k_aar" name="k_aar" type="number" required min="2020" max="<?php echo $kAar + 1; ?>" value="<?php echo $kAar; ?>">
+        </div>
+        <div>
+          <label for="k_bank_beloeb">Betalt beløb (kr.)</label>
+          <input id="k_bank_beloeb" name="k_bank_beloeb" type="text" inputmode="decimal" required
+                 value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>">
+        </div>
+        <div class="send">
+          <button type="submit" name="handling" value="kontingent-bank" class="blaa">Registrér som betalt</button>
+        </div>
+      </form>
+
+      <?php if ($kBank): ?>
+        <div class="tabel-rum">
+          <table class="maeglere">
+            <thead><tr><th>Husstand</th><th>År</th><th>Beløb</th><th>Registreret</th><th></th></tr></thead>
+            <tbody>
+              <?php foreach ($kBank as $b): ?>
+                <tr>
+                  <td><span class="navn"><?php echo $e($b['adresse']); ?></span></td>
+                  <td><?php echo (int)$b['aar']; ?></td>
+                  <td><?php echo $e(kontingent_kr((int)$b['beloeb'])); ?></td>
+                  <td><?php echo $e(date('d-m-Y', strtotime((string)$b['created_at']))); ?>
+                    <?php if ($b['registreret_af'] !== ''): ?><div class="smaat">af <?php echo $e($b['registreret_af']); ?></div><?php endif; ?></td>
+                  <td class="knap-celle">
+                    <form method="post" data-bekraeft="Fjern bankbetalingen for <?php echo $e($b['adresse']); ?> (<?php echo (int)$b['aar']; ?>)? Så kan et tilmeldt kort blive trukket for året.">
+                      <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                      <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+                      <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+                      <input type="hidden" name="betaling_id" value="<?php echo (int)$b['id']; ?>">
+                      <button type="submit" name="handling" value="kontingent-bank-slet" class="lille">Fortryd</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
 
       <?php if ($kAfviste): ?>
         <h3 style="margin:20px 0 6px;font-size:1rem;">Afviste kort i <?php echo $kAar; ?></h3>

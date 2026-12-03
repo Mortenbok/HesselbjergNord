@@ -306,13 +306,17 @@ CREATE TABLE IF NOT EXISTS kontingent_aftale (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- kontingent_betaling: ét forsøg på at trække et års kontingent. Afviste
--- forsøg bliver stående; et nyt forsøg får en ny række.
+-- forsøg bliver stående; et nyt forsøg får en ny række. metode = 'bank' er
+-- en betaling, kassereren har registreret i hånden (ingen kortaftale); den
+-- stopper årets korttræk for husstanden ligesom en kortbetaling.
 CREATE TABLE IF NOT EXISTS kontingent_betaling (
   id INT NOT NULL AUTO_INCREMENT,
-  aftale_id INT NOT NULL,
+  aftale_id INT NULL DEFAULT NULL,
   husstand VARCHAR(120) NOT NULL,
+  adresse VARCHAR(255) NOT NULL DEFAULT '',
   aar SMALLINT NOT NULL,
   beloeb INT NOT NULL,
+  metode ENUM('kort', 'bank') NOT NULL DEFAULT 'kort',
   qp_id BIGINT NULL DEFAULT NULL,
   status ENUM('afventer', 'betalt', 'afvist') NOT NULL DEFAULT 'afventer',
   fejl VARCHAR(255) NOT NULL DEFAULT '',
@@ -320,6 +324,7 @@ CREATE TABLE IF NOT EXISTS kontingent_betaling (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   afgjort_at DATETIME NULL DEFAULT NULL,
   kvittering_sendt TINYINT(1) NOT NULL DEFAULT 0,
+  registreret_af VARCHAR(255) NOT NULL DEFAULT '',
   PRIMARY KEY (id),
   UNIQUE KEY uniq_kbetaling_qp (qp_id),
   KEY idx_kbetaling_aar (husstand, aar, status),

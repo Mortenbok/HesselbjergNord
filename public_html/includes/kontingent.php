@@ -19,6 +19,8 @@
  *     prøves op til KONTINGENT_FORSOEG gange med KONTINGENT_PAUSE_DAGE
  *     dages mellemrum; derefter får medlemmet en mail.
  *   - Kontingentets størrelse og trækdatoen retter bestyrelsen på admin.php.
+ *   - Betaler en husstand via bank, registrerer kassereren det på admin.php
+ *     (metode 'bank'). Så tæller året som betalt, og kortet trækkes ikke.
  */
 
 require_once __DIR__ . '/quickpay.php';
@@ -470,10 +472,10 @@ function kontingent_skal_traekkes(PDO $pdo, array $aftale, int $aar): bool
 function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string $base): bool
 {
     $pdo->prepare(
-        'INSERT INTO kontingent_betaling (aftale_id, husstand, aar, beloeb, test)
-         VALUES (:a, :h, :aar, :b, :t)'
+        'INSERT INTO kontingent_betaling (aftale_id, husstand, adresse, aar, beloeb, test)
+         VALUES (:a, :h, :adr, :aar, :b, :t)'
     )->execute([
-        ':a' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':aar' => $aar,
+        ':a' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':adr' => $aftale['adresse'], ':aar' => $aar,
         ':b' => $beloeb, ':t' => (int)$aftale['test'],
     ]);
     $id = (int)$pdo->lastInsertId();
@@ -502,6 +504,68 @@ function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string
     kontingent_opdater_betaling($pdo, $svar['data']);
 
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Betaling via bank (registreret af kassereren)
+// ---------------------------------------------------------------------------
+
+/**
+ * Registrerer, at husstanden har betalt året via bank. Afvises, hvis året
+ * allerede er betalt, eller et korttræk er i gang — så kunne husstanden
+ * ende med at betale to gange.
+ *
+ * Returnerer ['ok' => bool, 'fejl' => string].
+ */
+function kontingent_registrer_bank(PDO $pdo, array $hus, int $aar, int $beloeb, string $hvem): array
+{
+    if ($beloeb <= 0) {
+        return ['ok' => false, 'fejl' => 'Skriv det beløb, der er betalt.'];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT status, metode FROM kontingent_betaling
+          WHERE husstand = :h AND aar = :a AND status IN ('betalt', 'afventer') LIMIT 1"
+    );
+    $stmt->execute([':h' => $hus['noegle'], ':a' => $aar]);
+    $findes = $stmt->fetch();
+
+    if ($findes && $findes['status'] === 'betalt') {
+        return ['ok' => false, 'fejl' => $hus['adresse'] . ' har allerede betalt for ' . $aar
+            . ($findes['metode'] === 'kort' ? ' med kort.' : ' (registreret før).')];
+    }
+
+    if ($findes) {
+        return ['ok' => false, 'fejl' => 'Kortet for ' . $hus['adresse'] . ' er ved at blive trukket for ' . $aar
+            . '. Vent, til trækket er afgjort.'];
+    }
+
+    $pdo->prepare(
+        "INSERT INTO kontingent_betaling
+            (aftale_id, husstand, adresse, aar, beloeb, metode, status, afgjort_at, registreret_af)
+         VALUES (NULL, :h, :adr, :a, :b, 'bank', 'betalt', NOW(), :hvem)"
+    )->execute([
+        ':h' => $hus['noegle'], ':adr' => $hus['adresse'], ':a' => $aar, ':b' => $beloeb,
+        ':hvem' => mb_substr($hvem, 0, 255),
+    ]);
+
+    return ['ok' => true, 'fejl' => ''];
+}
+
+/** Fjerner en bankbetaling, der er registreret ved en fejl. Kortbetalinger røres aldrig. */
+function kontingent_slet_bank(PDO $pdo, int $id): ?array
+{
+    $stmt = $pdo->prepare("SELECT * FROM kontingent_betaling WHERE id = :id AND metode = 'bank'");
+    $stmt->execute([':id' => $id]);
+    $b = $stmt->fetch();
+
+    if (!$b) {
+        return null;
+    }
+
+    $pdo->prepare("DELETE FROM kontingent_betaling WHERE id = :id AND metode = 'bank'")->execute([':id' => $id]);
+
+    return $b;
 }
 
 // ---------------------------------------------------------------------------
