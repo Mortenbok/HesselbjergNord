@@ -747,6 +747,10 @@ $kAfviste = $kStmt->fetchAll();
       <div class="tal">
         <?php foreach ($filtre as $f => $tekst): ?>
           <?php
+            // Filtre uden husstande vises ikke — medmindre det er det valgte.
+            if ($f !== '' && $antal[$f] === 0 && $vis !== $f) {
+                continue;
+            }
             $q = array_filter(['vis' => $f, 's' => $soeg], 'strlen');
             $klasse = trim(($vis === $f ? 'valgt' : '') . ($antal[$f] === 0 && $f !== '' ? ' nul' : ''));
           ?>
