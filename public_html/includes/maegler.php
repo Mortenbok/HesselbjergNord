@@ -361,8 +361,6 @@ function maegler_mail_indhold(string $navn, string $ejendom, string $link, strin
         . "personligt, så send det ikke videre.\n\n"
         . "Du finder vedtægter, regnskaber, budgetter, referater og dagsordener "
         . "fra generalforsamlingerne, som du kan hente og give videre til køber.\n\n"
-        . "Har du brug for mere tid eller andre oplysninger, så skriv til "
-        . "bestyrelsen@hesselbjergnord.dk.\n\n"
         . "Venlig hilsen\nBestyrelsen\nGrundejerforeningen Hesselbjerg Nord";
 
     $html = mail_brev_html(
@@ -385,9 +383,6 @@ function maegler_mail_indhold(string $navn, string $ejendom, string $link, strin
                 . 'så skriv til os, så sender vi et nyt link. Linket er personligt, så send det ikke videre.',
             'Du finder vedtægter, regnskaber, budgetter, referater og dagsordener fra '
                 . 'generalforsamlingerne, som du kan hente og give videre til køber.',
-            'Har du brug for mere tid eller andre oplysninger, så skriv til '
-                . '<a href="mailto:bestyrelsen@hesselbjergnord.dk" style="color:#2f7fb8;">'
-                . 'bestyrelsen@hesselbjergnord.dk</a>.',
         ]
     );
 
