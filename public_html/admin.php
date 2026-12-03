@@ -319,7 +319,9 @@ $maeglere = maegler_liste($pdo);
   a.ejer.nej:hover { background: rgba(200,60,60,0.65); }
 
 
-  /* Ejendomsmæglere */
+  /* Ejendomsmæglere — knappen i toppen glider ned til panellet. */
+  html { scroll-behavior: smooth; }
+  #maegler { scroll-margin-top: 16px; }
   form.maegler { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 16px; }
   form.maegler label { display: block; font-size: 0.8rem; color: rgba(255,255,255,0.7); margin-bottom: 4px; }
   form.maegler input {
@@ -404,6 +406,7 @@ $maeglere = maegler_liste($pdo);
           <?php endif; ?>
         </form>
         <a class="tilfoej" href="beboer-ret.php">+ Tilføj beboer</a>
+        <a class="lille" href="#maegler" title="Hop ned til Ejendomsmæglere">Ejendomsmæglere ↓</a>
         <form method="post" data-bekraeft="Send en kode til <?php echo $naesteBunke; ?> personer nu?">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
           <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
