@@ -322,6 +322,9 @@ $maeglere = maegler_liste($pdo);
   /* Ejendomsmæglere — knappen i toppen glider ned til panellet. */
   html { scroll-behavior: smooth; }
   #maegler { scroll-margin-top: 16px; }
+  /* Overskriften med knappen ude i højre hjørne af feltet. */
+  .overskrift { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .overskrift .lille { margin-top: 4px; }
   form.maegler { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 16px; }
   form.maegler label { display: block; font-size: 0.8rem; color: rgba(255,255,255,0.7); margin-bottom: 4px; }
   form.maegler input {
@@ -362,7 +365,10 @@ $maeglere = maegler_liste($pdo);
 
   <div class="container">
     <div class="panel">
-      <h1>Admin</h1>
+      <div class="overskrift">
+        <h1>Admin</h1>
+        <a class="lille" href="#maegler" title="Hop ned til Ejendomsmæglere">Ejendomsmæglere ↓</a>
+      </div>
       <p class="lead">Én række pr. sommerhus og én linje pr. person: hvem der
         bor der, og om hver af dem har et login. Alle — ejer som medejer — får
         deres egen kode på deres egen mail. Skal én have en ny kode, så tryk
@@ -406,7 +412,6 @@ $maeglere = maegler_liste($pdo);
           <?php endif; ?>
         </form>
         <a class="tilfoej" href="beboer-ret.php">+ Tilføj beboer</a>
-        <a class="lille" href="#maegler" title="Hop ned til Ejendomsmæglere">Ejendomsmæglere ↓</a>
         <form method="post" data-bekraeft="Send en kode til <?php echo $naesteBunke; ?> personer nu?">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
           <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
