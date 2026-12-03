@@ -7,9 +7,11 @@
  * modtageren hører til adressen — derfor skal bestyrelsen ikke godkende
  * noget i hånden.
  *
- * Koden brænder ikke ved brug: et glemt kodeord klares ved at bruge linket
- * igen. Sender bestyrelsen en ny kode til en person, dør personens gamle,
- * og personens eget login lukkes; de andre på adressen røres ikke.
+ * Den personlige kode er unik og virker kun én gang: når loginnet er
+ * oprettet, brændes den (kode_brugt_at). Et glemt kodeord klares ved, at
+ * bestyrelsen sender en ny kode. Sender bestyrelsen en ny kode til en
+ * person, dør personens gamle, og personens eget login lukkes; de andre på
+ * adressen røres ikke.
  *
  * Før de personlige koder havde hver husstand én fælles kode (tabellen
  * adgangskort), sendt til ejeren. De koder virker stadig, til ejeren får
@@ -89,6 +91,7 @@ function adgang_find_kort(PDO $pdo, string $kode): ?array
         'adresse' => $hus['adresse'] ?? admin_kanonisk_adresse((string)$p['sommerhusadresse']),
         'kode' => $kode,
         'spaerret' => 0,
+        'brugt' => $p['kode_brugt_at'] !== null,
         'navn' => trim((string)$p['kontaktperson']),
         'mail' => admin_person_mail($p)['mail'],
     ];
@@ -207,6 +210,25 @@ function adgang_opret_bruger(PDO $pdo, array $kort, string $navn, string $mail, 
     ];
 }
 
+/**
+ * Brænder en personlig kode, så den ikke kan bruges igen.
+ *
+ * Sker i samme transaktion som oprettelsen af loginnet. UPDATE'en virker
+ * kun, hvis koden ikke er brugt i forvejen — så kan to faner, der sender
+ * samtidig, ikke begge komme igennem. Returnerer false, hvis koden allerede
+ * var brugt (eller er skiftet ud i mellemtiden).
+ */
+function adgang_braend_kode(PDO $pdo, int $beboerId, string $kode): bool
+{
+    $stmt = $pdo->prepare(
+        'UPDATE beboerkartotek SET kode_brugt_at = NOW()
+          WHERE id = :id AND kode = :k AND kode_brugt_at IS NULL'
+    );
+    $stmt->execute([':id' => $beboerId, ':k' => $kode]);
+
+    return $stmt->rowCount() === 1;
+}
+
 /** Noterer, at kortet er brugt. */
 function adgang_noter_brug(PDO $pdo, int $kortId): void
 {
@@ -264,6 +286,9 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
         . "af adressen.\n\n"
         . "Åbn dette link:\n"
         . $link . "\n\n"
+        . "Linket virker kun én gang, og kun til dig.
+
+"
         . "Du vælger selv adgangskode undervejs. Bag login finder du en masse "
         . "informationer om grundejerforeningen, referater, regnskaber, "
         . "vedtægter og medlemsbilleder.\n\n"
@@ -325,7 +350,8 @@ function adgang_mail_html(string $hilsen, string $adresse, string $link): string
         . '</td></tr>'
 
         . '<tr><td style="padding:0 32px 8px;">'
-        . '<p style="' . $p . '">Du vælger selv adgangskode undervejs. Bag login finder du en masse '
+        . '<p style="' . $p . '">Linket virker kun én gang, og kun til dig. '
+        .   'Du vælger selv adgangskode undervejs. Bag login finder du en masse '
         .   'informationer om grundejerforeningen, referater, regnskaber, vedtægter og medlemsbilleder.</p>'
         . '<p style="' . $p . '">Skulle du glemme eller miste din adgang, sender vi dig blot et nyt login.</p>'
         . '<p style="' . $p . '">Vi glæder os til, at du besøger vores nye side, og til at se dig i området.</p>'

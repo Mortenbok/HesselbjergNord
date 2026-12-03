@@ -33,8 +33,8 @@ $soeg = trim((string)($_GET['s'] ?? $_POST['s'] ?? ''));
 $vis = (string)($_GET['vis'] ?? $_POST['vis'] ?? '');
 
 /** Tilbage til listen med samme filter og en besked. Så kan et genindlæs ikke sende igen. */
-$tilbage = static function (string $besked, string $fejl = '') use ($soeg, $vis): void {
-    $q = array_filter(['s' => $soeg, 'vis' => $vis, 'besked' => $besked, 'fejl' => $fejl], 'strlen');
+$tilbage = static function (string $besked, string $fejl = '', string $runde = '') use ($soeg, $vis): void {
+    $q = array_filter(['s' => $soeg, 'vis' => $vis, 'runde' => $runde, 'besked' => $besked, 'fejl' => $fejl], 'strlen');
     header('Location: admin.php' . ($q ? '?' . http_build_query($q) : ''), true, 303);
     exit;
 };
@@ -60,42 +60,6 @@ foreach ($huse as $h) {
             $tilUdsendelse[] = ['hus' => $h, 'person' => $p];
         }
     }
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!auth_csrf_valid($_POST['csrf_token'] ?? null)) {
-        $tilbage('', 'Sessionen er udløbet. Genindlæs siden, og prøv igen.');
-    }
-
-    // Den enkelte husstand får sin kode fra beboer-ret.php (Ret). Her er
-    // kun den samlede udsendelse.
-    $base = admin_base_url();
-    $handling = (string)($_POST['handling'] ?? '');
-
-    if ($handling === 'send-alle') {
-        $sendt = 0;
-        $fejlede = [];
-
-        foreach (array_slice($tilUdsendelse, 0, ADMIN_SEND_AD_GANGEN) as $t) {
-            $svar = admin_send_kode($pdo, $t['hus'], $t['person'], $base, (int)$user['id']);
-
-            if ($svar['ok']) {
-                $sendt++;
-            } else {
-                $fejlede[] = $t['person']['kontaktperson'] . ' (' . $t['hus']['adresse'] . ')';
-            }
-        }
-
-        $tilbage(
-            'Koden er sendt til ' . $sendt . ' person' . ($sendt === 1 ? '' : 'er') . '.',
-            $fejlede !== []
-                ? 'Mailen kunne ikke sendes til: ' . implode(', ', array_slice($fejlede, 0, 8))
-                    . (count($fejlede) > 8 ? ' m.fl.' : '')
-                : ''
-        );
-    }
-
-    $tilbage('', 'Ukendt handling.');
 }
 
 // Tallene på knapperne regnes på alle husstande, ikke kun dem der vises.
@@ -125,12 +89,95 @@ foreach (array_keys($filtre) as $f) {
 
 $viste = array_filter($huse, static fn($h) => $passer($h, $vis) && admin_soeg($h, $soeg));
 
+/** Personerne i en husstand, som de vises: under "Bestyrelse" kun bestyrelsesmedlemmerne selv. */
+$visPersoner = static fn(array $h): array => $vis === 'bestyrelse'
+    ? array_values(array_filter($h['personer'], static fn($p) => (int)$p['bestyrelse'] === 1))
+    : $h['personer'];
+
+/**
+ * Personer, der får koden ved "Send login til de udsøgte": dem i søgningen
+ * eller filteret, der har en mail og intet login. Også dem, der har fået en
+ * kode før uden at bruge den — de får en ny, og den gamle dør. Dem med et
+ * login springes over, så ingen bliver lukket ude ved et uheld.
+ *
+ * Der sendes ADMIN_SEND_AD_GANGEN ad gangen. $runde er tidspunktet for
+ * første tryk; den, der har fået en kode siden da, får ikke en til.
+ */
+$runde = (string)($_GET['runde'] ?? $_POST['runde'] ?? '');
+
+if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $runde)) {
+    $runde = '';
+}
+
+$tilUdsoegte = [];
+
+foreach ($viste as $h) {
+    foreach (admin_mangler_login(['personer' => $visPersoner($h)]) as $p) {
+        $fikIDenneRunde = $runde !== '' && $p['kode_sendt_at'] !== null && $p['kode_sendt_at'] >= $runde;
+
+        if (!$fikIDenneRunde) {
+            $tilUdsoegte[] = ['hus' => $h, 'person' => $p];
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!auth_csrf_valid($_POST['csrf_token'] ?? null)) {
+        $tilbage('', 'Sessionen er udløbet. Genindlæs siden, og prøv igen.');
+    }
+
+    // Den enkelte husstand får sin kode fra beboer-ret.php (Ret). Her er
+    // kun den samlede udsendelse.
+    $base = admin_base_url();
+    $handling = (string)($_POST['handling'] ?? '');
+
+    if ($handling === 'send-alle' || $handling === 'send-udsoegte') {
+        $udsoegte = $handling === 'send-udsoegte';
+
+        // Første tryk i en runde: husk tidspunktet (databasens ur, samme
+        // som kode_sendt_at), så næste tryk ikke sender til de samme igen.
+        if ($udsoegte && $runde === '') {
+            $runde = (string)$pdo->query('SELECT NOW()')->fetchColumn();
+        }
+
+        $liste = $udsoegte ? $tilUdsoegte : $tilUdsendelse;
+        $sendt = 0;
+        $fejlede = [];
+
+        foreach (array_slice($liste, 0, ADMIN_SEND_AD_GANGEN) as $t) {
+            $svar = admin_send_kode($pdo, $t['hus'], $t['person'], $base, (int)$user['id']);
+
+            if ($svar['ok']) {
+                $sendt++;
+            } else {
+                $fejlede[] = $t['person']['kontaktperson'] . ' (' . $t['hus']['adresse'] . ')';
+            }
+        }
+
+        $tilbage(
+            'Koden er sendt til ' . $sendt . ' person' . ($sendt === 1 ? '' : 'er') . '.',
+            $fejlede !== []
+                ? 'Mailen kunne ikke sendes til: ' . implode(', ', array_slice($fejlede, 0, 8))
+                    . (count($fejlede) > 8 ? ' m.fl.' : '')
+                : '',
+            // Runden følger med tilbage, så de, der lige har fået en kode,
+            // ikke tælles med igen. Ny søgning eller nyt filter = ny runde.
+            $udsoegte ? $runde : ''
+        );
+    }
+
+    $tilbage('', 'Ukendt handling.');
+}
+
+
 // Hvornår OIS sidst blev spurgt — står under tabellen.
 $sidstTjekket = $ejertjek ? max(array_column($ejertjek, 'tjekket_at')) : null;
 $csrf = auth_csrf_token();
 $besked = (string)($_GET['besked'] ?? '');
 $fejl = (string)($_GET['fejl'] ?? '');
 $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
+$naesteUdsoegte = min(count($tilUdsoegte), ADMIN_SEND_AD_GANGEN);
+$erUdsoegt = $soeg !== '' || $vis !== '';
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -283,7 +330,9 @@ $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
         bor der, og om hver af dem har et login. Alle — ejer som medejer — får
         deres egen kode på deres egen mail. Skal én have en ny kode, så tryk
         <b>Ret</b> ud for personen og <b>Send login</b> derinde. Personens
-        gamle kode holder op med at virke; de andre på adressen røres ikke.</p>
+        gamle kode holder op med at virke; de andre på adressen røres ikke.
+        Hver kode er unik og virker kun én gang. Søg eller vælg et filter for
+        at sende login til netop dem, der er udsøgt.</p>
 
       <div class="advarsel">
         Siden indeholder personoplysninger om navngivne mennesker. Del ikke
@@ -336,6 +385,25 @@ $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
             <?php endif; ?>
           </button>
         </form>
+        <?php if ($erUdsoegt): ?>
+          <form method="post" data-bekraeft="Send et nyt login til <?php echo $naesteUdsoegte; ?> af de udsøgte nu?&#10;&#10;Hver får sin egen kode, der kun virker én gang. En kode, de har fået før, holder op med at virke. Dem, der allerede har et login, springes over.">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+            <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+            <input type="hidden" name="runde" value="<?php echo $e($runde); ?>">
+            <button type="submit" name="handling" value="send-udsoegte" class="blaa"
+                    title="Til hver person i søgningen herunder, der har en mail, men intet login — også dem, der har fået en kode før uden at bruge den. <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen."
+                    <?php echo $naesteUdsoegte === 0 ? 'disabled' : ''; ?>>
+              <?php if ($naesteUdsoegte === 0): ?>
+                <?php echo $runde !== '' ? 'Alle udsøgte har fået en kode' : 'Ingen udsøgte mangler login'; ?>
+              <?php elseif (count($tilUdsoegte) > $naesteUdsoegte): ?>
+                Send login til de næste <?php echo $naesteUdsoegte; ?> udsøgte (<?php echo count($tilUdsoegte); ?> mangler)
+              <?php else: ?>
+                Send login til de udsøgte (<?php echo $naesteUdsoegte; ?>)
+              <?php endif; ?>
+            </button>
+          </form>
+        <?php endif; ?>
       </div>
       <?php if (count($tilUdsendelse) > ADMIN_SEND_AD_GANGEN): ?>
         <p class="smaat">Der sendes <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen, så
@@ -370,9 +438,7 @@ $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
               <?php
                 // Under "Bestyrelse" vises kun bestyrelsesmedlemmerne selv,
                 // ikke medejerne på deres adresse.
-                $personer = $vis === 'bestyrelse'
-                    ? array_values(array_filter($h['personer'], static fn($p) => (int)$p['bestyrelse'] === 1))
-                    : $h['personer'];
+                $personer = $visPersoner($h);
                 // Én tabelrække pr. person, så Ret står ud for den, den retter.
                 // Adresse, login og Ejer spænder over hele husstanden.
                 $raekker = $personer !== [] ? $personer : [null];

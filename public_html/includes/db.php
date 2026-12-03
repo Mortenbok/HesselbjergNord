@@ -306,6 +306,14 @@ try {
             ADD UNIQUE KEY uniq_beboer_kode (kode)");
     }
 
+    // Koden kan kun bruges én gang. Når loginnet er oprettet, får rækken
+    // et tidsstempel her, og koden afvises derefter. Koden bliver stående,
+    // så den ikke kan blive udstedt til en anden.
+    if (!in_array('kode_brugt_at', $bk, true)) {
+        $pdo->exec("ALTER TABLE beboerkartotek
+            ADD COLUMN kode_brugt_at DATETIME NULL DEFAULT NULL AFTER kode_sendt_antal");
+    }
+
     if (!in_array('bfe', $bk, true)) {
         $pdo->exec("ALTER TABLE beboerkartotek
             ADD COLUMN bfe VARCHAR(12) NOT NULL DEFAULT '' AFTER rolle");

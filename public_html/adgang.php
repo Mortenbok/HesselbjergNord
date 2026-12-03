@@ -30,7 +30,10 @@ $form = ['navn' => (string)($kort['navn'] ?? ''), 'mail' => (string)($kort['mail
 // besked — ellers kan man ikke forstå, hvorfor kortet ikke virker.
 $spaerret = $kort !== null && (int)$kort['spaerret'] === 1;
 
-if ($kort !== null && !$spaerret && $_SERVER['REQUEST_METHOD'] === 'POST') {
+// En personlig kode fra en mail virker kun én gang.
+$brugt = $kort !== null && !empty($kort['brugt']);
+
+if ($kort !== null && !$spaerret && !$brugt && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $form['navn'] = trim((string)($_POST['navn'] ?? ''));
     $form['mail'] = trim((string)($_POST['mail'] ?? ''));
     $pw = (string)($_POST['adgangskode'] ?? '');
@@ -41,9 +44,35 @@ if ($kort !== null && !$spaerret && $_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($pw !== $pw2) {
         $fejl = 'De to adgangskoder er ikke ens.';
     } else {
-        $svar = adgang_opret_bruger($pdo, $kort, $form['navn'], $form['mail'], $pw);
+        // Loginnet oprettes og koden brændes i én transaktion: enten sker
+        // begge dele, eller ingen af dem.
+        $personlig = (int)($kort['beboer_id'] ?? 0) > 0;
+        $pdo->beginTransaction();
 
-        if (!$svar['ok']) {
+        try {
+            if ($personlig && !adgang_braend_kode($pdo, (int)$kort['beboer_id'], (string)$kort['kode'])) {
+                $svar = ['ok' => false, 'fejl' => '', 'brugt' => true];
+            } else {
+                $svar = adgang_opret_bruger($pdo, $kort, $form['navn'], $form['mail'], $pw);
+            }
+
+            if ($svar['ok']) {
+                $pdo->commit();
+            } else {
+                $pdo->rollBack();
+            }
+        } catch (Throwable $t) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+
+            error_log('adgang: ' . $t->getMessage());
+            $svar = ['ok' => false, 'fejl' => 'Noget gik galt. Prøv igen om lidt.'];
+        }
+
+        if (!empty($svar['brugt'])) {
+            $brugt = true;
+        } elseif (!$svar['ok']) {
             $fejl = $svar['fejl'];
         } else {
             adgang_noter_brug($pdo, (int)$kort['id']);
@@ -231,6 +260,17 @@ $csrf = auth_csrf_token();
 
       <p class="hjaelp">Har du ikke fået et postkort, så skriv til
         <a href="mailto:bestyrelsen@hesselbjergnord.dk">bestyrelsen@hesselbjergnord.dk</a>.</p>
+
+    <?php elseif ($brugt): ?>
+      <h1>Linket er allerede brugt</h1>
+      <p class="intro">Et login-link virker kun én gang, og dette er brugt.
+        Har du allerede oprettet dit login, så log ind med din mail og den
+        adgangskode, du valgte.</p>
+      <a class="knap-link" href="index.html?login=1">Log ind</a>
+      <p class="hjaelp">Har du glemt adgangskoden, eller er det ikke dig, der
+        har brugt linket, så skriv til
+        <a href="mailto:bestyrelsen@hesselbjergnord.dk">bestyrelsen@hesselbjergnord.dk</a>,
+        så sender vi et nyt.</p>
 
     <?php elseif ($spaerret): ?>
       <h1>Kortet er spærret</h1>

@@ -396,7 +396,8 @@ function admin_send_kode(PDO $pdo, array $hus, array $p, string $base, int $migS
 
         $pdo->prepare(
             'UPDATE beboerkartotek
-                SET kode = :k, kode_sendt_at = NOW(), kode_sendt_antal = kode_sendt_antal + 1
+                SET kode = :k, kode_sendt_at = NOW(), kode_sendt_antal = kode_sendt_antal + 1,
+                    kode_brugt_at = NULL
               WHERE id = :id'
         )->execute([':k' => $kode, ':id' => (int)$p['id']]);
 

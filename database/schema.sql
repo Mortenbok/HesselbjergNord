@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS beboerkartotek (
   kode CHAR(8) NULL DEFAULT NULL,
   kode_sendt_at DATETIME NULL DEFAULT NULL,
   kode_sendt_antal INT NOT NULL DEFAULT 0,
+  -- Koden virker kun én gang: sættes, når loginnet er oprettet.
+  kode_brugt_at DATETIME NULL DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
