@@ -40,4 +40,17 @@ return [
     'db_name' => 'hesselbjergnord_dk_db',
     'db_user' => 'hesselbjergnord_dk',
     'db_pass' => '',
+
+    // Kontingent med kort via QuickPay (kontingent.php). Tomme = slået fra.
+    // QuickPay Manager → Indstillinger → Integration:
+    //   quickpay_api_key      API-nøglen til en API-bruger med adgang til
+    //                         abonnementer og betalinger
+    //   quickpay_private_key  kontoens private nøgle (tjekker callbacks)
+    'quickpay_api_key' => '',
+    'quickpay_private_key' => '',
+
+    // Hemmelighed, som GitHub Actions sender til kontingent-traek.php.
+    // Samme værdi skal stå i GitHub-secret KONTINGENT_TOKEN. Lav en lang
+    // tilfældig streng, fx: php -r "echo bin2hex(random_bytes(24));"
+    'kontingent_cron_token' => '',
 ];

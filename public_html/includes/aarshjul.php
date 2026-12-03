@@ -678,6 +678,7 @@ function aarshjul_render_page(array $poster, ?array $user, array $message, int $
         <a href="vedtaegter.php">Vedtægter</a>
         <a href="medlemsfotos.php">Medlemsfotos</a>
         <a href="generalforsamling.php">Generalforsamling</a>
+        <a href="kontingent.php">Kontingent</a>
         <?php if ($canManage): ?>
           <a href="besked.php">Beskeder</a>
           <a href="admin.php">Admin</a>

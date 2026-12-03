@@ -18,6 +18,7 @@ require_once __DIR__ . '/includes/mail.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/ejertjek.php';
 require_once __DIR__ . '/includes/maegler.php';
+require_once __DIR__ . '/includes/kontingent.php';
 
 auth_require('index.html');
 
@@ -168,6 +169,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Ejendomsmæglere: et personligt link, der virker i MAEGLER_TIMER timer.
+    // Kontingent: beløb og trækdato.
+    if ($handling === 'kontingent-indstil') {
+        $raa = str_replace(['.', ' ', 'kr'], '', trim((string)($_POST['k_beloeb'] ?? '')));
+        $raa = str_replace(',', '.', $raa);
+        $dag = (int)($_POST['k_dag'] ?? 0);
+        $maaned = (int)($_POST['k_maaned'] ?? 0);
+
+        if (!is_numeric($raa) || (float)$raa <= 0 || (float)$raa > 100000) {
+            $tilbage('', 'Skriv kontingentet som et beløb i kroner, fx 1.250,00.', '', 'kontingent');
+        }
+
+        if ($maaned < 1 || $maaned > 12 || $dag < 1 || $dag > (int)date('t', mktime(0, 0, 0, $maaned, 1, 2028))) {
+            $tilbage('', 'Trækdatoen findes ikke.', '', 'kontingent');
+        }
+
+        $oere = (int)round((float)$raa * 100);
+        kontingent_gem_indstilling($pdo, 'kontingent_beloeb', (string)$oere, (string)$user['display_name']);
+        kontingent_gem_indstilling($pdo, 'kontingent_traekdato', sprintf('%02d-%02d', $maaned, $dag), (string)$user['display_name']);
+        $tilbage('Kontingentet er sat til ' . kontingent_kr($oere) . ', og trækdatoen til '
+            . $dag . '. ' . ['', 'januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august',
+                'september', 'oktober', 'november', 'december'][$maaned] . '.', '', '', 'kontingent');
+    }
+
+    if ($handling === 'kontingent-afmeld') {
+        $stmt = $pdo->prepare("SELECT * FROM kontingent_aftale WHERE id = :id AND status = 'aktiv'");
+        $stmt->execute([':id' => (int)($_POST['aftale_id'] ?? 0)]);
+        $aftale = $stmt->fetch();
+
+        if ($aftale && kontingent_luk_aftale($pdo, $aftale, 'afmeldt', (string)$user['display_name'] . ' (bestyrelsen)')) {
+            $tilbage('Kortet for ' . $aftale['adresse'] . ' er afmeldt.', '', '', 'kontingent');
+        }
+
+        $tilbage('', 'Kortet kunne ikke afmeldes. Prøv igen om lidt.', '', 'kontingent');
+    }
+
     if ($handling === 'maegler-send') {
         $svar = maegler_send($pdo, [
             'mail' => $_POST['maegler_mail'] ?? '',
@@ -202,6 +238,38 @@ $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
 $naesteUdsoegte = min(count($tilUdsoegte), ADMIN_SEND_AD_GANGEN);
 $erUdsoegt = $soeg !== '' || $vis !== '';
 $maeglere = maegler_liste($pdo);
+
+// Kontingent: tal og lister til panelet.
+$kAar = (int)date('Y');
+$kBeloeb = kontingent_beloeb($pdo);
+$kDato = kontingent_traekdato($pdo);
+$kStmt = $pdo->prepare(
+    "SELECT a.*, (SELECT b.status FROM kontingent_betaling b
+                   WHERE b.husstand = a.husstand AND b.aar = :aar
+                   ORDER BY FIELD(b.status, 'betalt', 'afventer', 'afvist'), b.id DESC LIMIT 1) AS aarets_status
+       FROM kontingent_aftale a WHERE a.status = 'aktiv' ORDER BY a.adresse"
+);
+$kStmt->execute([':aar' => $kAar]);
+$kAftaler = $kStmt->fetchAll();
+usort($kAftaler, static fn($a, $b) => strnatcasecmp($a['adresse'], $b['adresse']));
+$kStmt = $pdo->prepare(
+    "SELECT COUNT(*) AS antal, COALESCE(SUM(beloeb), 0) AS sum
+       FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
+);
+$kStmt->execute([':aar' => $kAar]);
+$kBetalt = $kStmt->fetch();
+$kOversigt = ['aftaler' => count($kAftaler), 'betalt' => (int)$kBetalt['antal'], 'sum' => (int)$kBetalt['sum']];
+$kStmt = $pdo->prepare(
+    "SELECT a.adresse, a.navn, a.mail, a.kort, COUNT(*) AS forsoeg,
+            SUBSTRING_INDEX(GROUP_CONCAT(b.fejl ORDER BY b.id DESC SEPARATOR '\n'), '\n', 1) AS fejl
+       FROM kontingent_betaling b JOIN kontingent_aftale a ON a.id = b.aftale_id
+      WHERE b.aar = :aar AND b.status = 'afvist' AND a.status = 'aktiv'
+        AND NOT EXISTS (SELECT 1 FROM kontingent_betaling x
+                         WHERE x.husstand = b.husstand AND x.aar = b.aar AND x.status IN ('betalt', 'afventer'))
+      GROUP BY a.id ORDER BY a.adresse"
+);
+$kStmt->execute([':aar' => $kAar]);
+$kAfviste = $kStmt->fetchAll();
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -321,7 +389,14 @@ $maeglere = maegler_liste($pdo);
 
   /* Ejendomsmæglere — knappen i toppen glider ned til panellet. */
   html { scroll-behavior: smooth; }
-  #maegler { scroll-margin-top: 16px; }
+  #maegler, #kontingent { scroll-margin-top: 16px; }
+  .tal .tal-boks {
+    padding: 10px 16px; background: rgba(255,255,255,0.06); color: #fff;
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 12px;
+  }
+  .tal .tal-boks b { display: block; font-size: 1.3rem; }
+  .tal .tal-boks span { font-size: 0.8rem; color: rgba(255,255,255,0.6); }
+  .advarsel code { background: rgba(0,0,0,0.25); padding: 0 4px; border-radius: 4px; }
   /* Overskriften med knappen ude i højre hjørne af feltet. */
   .overskrift { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .overskrift .lille { margin-top: 4px; }
@@ -354,6 +429,7 @@ $maeglere = maegler_liste($pdo);
       <a href="vedtaegter.php">Vedtægter</a>
       <a href="medlemsfotos.php">Medlemsfotos</a>
       <a href="generalforsamling.php">Generalforsamling</a>
+      <a href="kontingent.php">Kontingent</a>
       <a href="besked.php">Beskeder</a>
       <a href="admin.php" class="active">Admin</a>
     </div>
@@ -367,7 +443,10 @@ $maeglere = maegler_liste($pdo);
     <div class="panel">
       <div class="overskrift">
         <h1>Admin</h1>
-        <a class="lille" href="#maegler" title="Hop ned til Ejendomsmæglere">Ejendomsmæglere ↓</a>
+        <span style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="lille" href="#kontingent" title="Hop ned til Kontingent">Kontingent ↓</a>
+          <a class="lille" href="#maegler" title="Hop ned til Ejendomsmæglere">Ejendomsmæglere ↓</a>
+        </span>
       </div>
       <p class="lead">Én række pr. sommerhus og én linje pr. person: hvem der
         bor der, og om hver af dem har et login. Alle — ejer som medejer — får
@@ -592,6 +671,112 @@ $maeglere = maegler_liste($pdo);
               <?php endforeach; ?>
               </tbody>
             <?php endforeach; ?>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+
+    <div class="panel" id="kontingent">
+      <h2 style="font-size:1.4rem;margin-bottom:8px;">Kontingent</h2>
+      <p class="lead">Medlemmerne tilmelder husstandens kort på
+        <a href="kontingent.php">kontingentsiden</a>. Kontingentet trækkes automatisk
+        på trækdatoen hvert år — én gang pr. husstand. Tilmelding trækker ingen penge;
+        første træk sker på den første trækdato efter tilmeldingen.</p>
+
+      <?php if (!qp_klar()): ?>
+        <div class="advarsel">QuickPay er ikke sat op endnu, så medlemmerne kan ikke
+          tilmelde kort. Sæt <code>quickpay_api_key</code>, <code>quickpay_private_key</code>
+          og <code>kontingent_cron_token</code> ind i <code>includes/config.local.php</code>
+          på serveren, og læg samme token i GitHub-secret <code>KONTINGENT_TOKEN</code>.</div>
+      <?php endif; ?>
+
+      <div class="tal">
+        <div class="tal-boks"><b><?php echo $kOversigt['aftaler']; ?></b><span>husstande med kort</span></div>
+        <div class="tal-boks"><b><?php echo $kOversigt['betalt']; ?></b><span>betalt for <?php echo $kAar; ?></span></div>
+        <div class="tal-boks"><b><?php echo $e(kontingent_kr($kOversigt['sum'])); ?></b><span>trukket for <?php echo $kAar; ?></span></div>
+        <div class="tal-boks"><b><?php echo count($kAfviste); ?></b><span>afviste kort i <?php echo $kAar; ?></span></div>
+      </div>
+
+      <form method="post" class="maegler">
+        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+        <div>
+          <label for="k_beloeb">Kontingent pr. husstand pr. år (kr.)</label>
+          <input id="k_beloeb" name="k_beloeb" type="text" inputmode="decimal" required
+                 value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>" placeholder="fx 1.250,00">
+        </div>
+        <div>
+          <label for="k_dag">Trækdato hvert år</label>
+          <div style="display:flex;gap:8px;">
+            <input id="k_dag" name="k_dag" type="number" min="1" max="31" required style="width:80px;"
+                   value="<?php echo (int)substr($kDato, 3, 2); ?>">
+            <select name="k_maaned" style="flex:1;padding:10px 12px;border-radius:10px;font:inherit;border:1px solid rgba(255,255,255,0.28);background:rgba(20,30,35,0.9);color:#fff;">
+              <?php foreach (['januar','februar','marts','april','maj','juni','juli','august','september','oktober','november','december'] as $i => $mn): ?>
+                <option value="<?php echo $i + 1; ?>" <?php echo (int)substr($kDato, 0, 2) === $i + 1 ? 'selected' : ''; ?>><?php echo $mn; ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+        </div>
+        <div class="send">
+          <button type="submit" name="handling" value="kontingent-indstil" class="blaa">Gem beløb og dato</button>
+          <span class="smaat">Næste træk: <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?>.
+            Et nyt beløb gælder fra næste træk.</span>
+        </div>
+      </form>
+
+      <?php if ($kAfviste): ?>
+        <h3 style="margin:20px 0 6px;font-size:1rem;">Afviste kort i <?php echo $kAar; ?></h3>
+        <div class="tabel-rum">
+          <table class="maeglere">
+            <thead><tr><th>Husstand</th><th>Kort</th><th>Forsøg</th><th>Seneste fejl</th></tr></thead>
+            <tbody>
+              <?php foreach ($kAfviste as $a): ?>
+                <tr>
+                  <td><span class="navn"><?php echo $e($a['adresse']); ?></span>
+                    <div class="detalje"><?php echo $e($a['navn']); ?> · <a href="mailto:<?php echo $e($a['mail']); ?>"><?php echo $e($a['mail']); ?></a></div></td>
+                  <td><?php echo $e($a['kort']); ?></td>
+                  <td><?php echo (int)$a['forsoeg']; ?> af <?php echo KONTINGENT_FORSOEG; ?></td>
+                  <td><?php echo $e($a['fejl']); ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+
+      <?php if ($kAftaler): ?>
+        <h3 style="margin:20px 0 6px;font-size:1rem;">Husstande med kort</h3>
+        <div class="tabel-rum">
+          <table class="maeglere">
+            <thead><tr><th>Husstand</th><th>Kort</th><th>Tilmeldt</th><th><?php echo $kAar; ?></th><th></th></tr></thead>
+            <tbody>
+              <?php foreach ($kAftaler as $a): ?>
+                <tr>
+                  <td><span class="navn"><?php echo $e($a['adresse']); ?></span>
+                    <div class="detalje"><?php echo $e($a['navn']); ?></div></td>
+                  <td><?php echo $e($a['kort']); ?>
+                    <?php if ((int)$a['test'] === 1): ?><span class="maerke vent">test</span><?php endif; ?></td>
+                  <td><?php echo $e(date('d-m-Y', strtotime((string)$a['aktiv_at']))); ?></td>
+                  <td>
+                    <?php $st = $a['aarets_status']; ?>
+                    <?php if ($st === 'betalt'): ?><span class="maerke ja">betalt</span>
+                    <?php elseif ($st === 'afventer'): ?><span class="maerke vent">behandles</span>
+                    <?php elseif ($st === 'afvist'): ?><span class="maerke stop">afvist</span>
+                    <?php else: ?><span class="smaat">—</span><?php endif; ?>
+                  </td>
+                  <td class="knap-celle">
+                    <form method="post" data-bekraeft="Afmeld kortet for <?php echo $e($a['adresse']); ?>? Så trækkes kontingentet ikke automatisk.">
+                      <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                      <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+                      <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+                      <input type="hidden" name="aftale_id" value="<?php echo (int)$a['id']; ?>">
+                      <button type="submit" name="handling" value="kontingent-afmeld" class="lille">Afmeld</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
           </table>
         </div>
       <?php endif; ?>

@@ -53,6 +53,7 @@ $allowedNext = [
     'vedtaegter.php',
     'generalforsamling.php',
     'bestyrelsen.php',
+    'kontingent.php',
     'index.html',
 ];
 $next = (string)($_POST['next'] ?? 'medlemsfotos.php');

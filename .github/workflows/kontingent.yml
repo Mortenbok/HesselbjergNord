@@ -1,0 +1,44 @@
+# Trækker det årlige kontingent på de kort, medlemmerne har tilmeldt via
+# QuickPay (kontingent.php).
+#
+# Kører hver morgen, men gør kun noget, når trækdatoen (sat på admin.php)
+# er nået. Den trækker aldrig samme husstand to gange for samme år, så det
+# er ufarligt at køre den igen i hånden: fanen "Actions" → "Kontingent" →
+# "Run workflow".
+#
+# Secret, der skal være på plads (Settings → Secrets and variables → Actions):
+#   KONTINGENT_TOKEN   samme værdi som 'kontingent_cron_token' i
+#                      includes/config.local.php på serveren
+#
+# Mangler den, eller er QuickPay ikke sat op, gør kørslen ingenting.
+
+name: Kontingent
+
+on:
+  schedule:
+    # 05:00 dansk vintertid (GitHub regner i UTC).
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  traek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Træk kontingent
+        env:
+          TOKEN: ${{ secrets.KONTINGENT_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$TOKEN" ]; then
+            echo "KONTINGENT_TOKEN er ikke sat — springer over."
+            exit 0
+          fi
+          svar=$(curl -fsS --max-time 300 -H "X-Kontingent-Token: $TOKEN" \
+            "https://hesselbjergnord.dk/kontingent-traek.php")
+          echo "$svar"
+          fejl=$(echo "$svar" | jq -r '.fejl // 0')
+          if [ "$fejl" != "0" ]; then
+            echo "Nogle kort blev afvist — se admin.php." >&2
+          fi

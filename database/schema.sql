@@ -268,3 +268,60 @@ CREATE TABLE IF NOT EXISTS maegleradgang (
   KEY idx_maegler_mail (mail),
   KEY idx_maegler_udloeb (udloeber_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Kontingent med kort via QuickPay — se public_html/includes/kontingent.php
+-- ---------------------------------------------------------------------------
+-- indstillinger: små værdier, bestyrelsen retter på admin.php
+--   kontingent_beloeb     årets kontingent i øre
+--   kontingent_traekdato  "MM-DD", dagen kortene trækkes hvert år
+CREATE TABLE IF NOT EXISTS indstillinger (
+  noegle VARCHAR(64) NOT NULL,
+  vaerdi VARCHAR(255) NOT NULL DEFAULT '',
+  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  updated_by VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (noegle)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- kontingent_aftale: en husstands kortaftale (QuickPay-abonnement). Én
+-- aktiv pr. husstand. Kortnummeret ligger kun hos QuickPay.
+CREATE TABLE IF NOT EXISTS kontingent_aftale (
+  id INT NOT NULL AUTO_INCREMENT,
+  husstand VARCHAR(120) NOT NULL,
+  adresse VARCHAR(255) NOT NULL,
+  user_id INT NULL DEFAULT NULL,
+  navn VARCHAR(255) NOT NULL DEFAULT '',
+  mail VARCHAR(255) NOT NULL DEFAULT '',
+  qp_id BIGINT NULL DEFAULT NULL,
+  status ENUM('oprettet', 'aktiv', 'afmeldt', 'erstattet') NOT NULL DEFAULT 'oprettet',
+  kort VARCHAR(64) NOT NULL DEFAULT '',
+  test TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  aktiv_at DATETIME NULL DEFAULT NULL,
+  afmeldt_at DATETIME NULL DEFAULT NULL,
+  afmeldt_af VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_kaftale_qp (qp_id),
+  KEY idx_kaftale_husstand (husstand, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- kontingent_betaling: ét forsøg på at trække et års kontingent. Afviste
+-- forsøg bliver stående; et nyt forsøg får en ny række.
+CREATE TABLE IF NOT EXISTS kontingent_betaling (
+  id INT NOT NULL AUTO_INCREMENT,
+  aftale_id INT NOT NULL,
+  husstand VARCHAR(120) NOT NULL,
+  aar SMALLINT NOT NULL,
+  beloeb INT NOT NULL,
+  qp_id BIGINT NULL DEFAULT NULL,
+  status ENUM('afventer', 'betalt', 'afvist') NOT NULL DEFAULT 'afventer',
+  fejl VARCHAR(255) NOT NULL DEFAULT '',
+  test TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  afgjort_at DATETIME NULL DEFAULT NULL,
+  kvittering_sendt TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_kbetaling_qp (qp_id),
+  KEY idx_kbetaling_aar (husstand, aar, status),
+  KEY idx_kbetaling_aftale (aftale_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

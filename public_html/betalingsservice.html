@@ -3,672 +3,76 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Tilmeld kontingentet til Betalingsservice i Hesselbjerg Nord.">
-<!-- Siden er endnu ikke i menuen. Fjern denne linje, når den tages i brug. -->
+<!--
+  Den gamle side til Betalingsservice, som aldrig blev aktiv. Kontingentet
+  betales nu med kort via QuickPay på kontingent.php, og denne fil står
+  tilbage som henvisning, fordi gamle links stadig kan pege hertil. Filen må
+  ikke slettes fra git — udgivelsen fjerner aldrig filer på serveren, så den
+  ville blive stående med det gamle indhold.
+-->
 <meta name="robots" content="noindex, nofollow">
+<meta http-equiv="refresh" content="0; url=kontingent.php">
 <title>Betalingsservice — Grundejerforeningen Hesselbjerg Nord</title>
 <link rel="icon" type="image/jpeg" href="favicon.jpg">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-
   html, body {
-    min-height: 100%;
+    height: 100%;
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   }
-
   body {
-    background: url('kontingent.jpg') no-repeat center center fixed;
+    background: url('beach-bg.jpg') no-repeat center center fixed;
     background-size: cover;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
     color: #fff;
     position: relative;
+    padding: 20px;
   }
-
   body::before {
     content: "";
-    position: fixed;
+    position: absolute;
     inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    z-index: 0;
+    background: rgba(0, 0, 0, 0.45);
   }
-
-  nav {
-    position: relative;
-    z-index: 2;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 20px 15px;
-    background: linear-gradient(to bottom, rgba(0,0,0,0.45), transparent);
-  }
-
-  .nav-links {
-    display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    flex: 1;
-  }
-
-  nav a,
-  .login-btn {
-    color: #fff;
-    text-decoration: none;
-    font-size: 0.95rem;
-    letter-spacing: 1px;
-    padding: 8px 16px;
-    border-radius: 20px;
-    text-shadow: 0 1px 4px rgba(0,0,0,0.6);
-    transition: background 0.25s ease;
-  }
-
-  nav a:hover,
-  nav a.active,
-  .login-btn:hover {
-    background: rgba(255,255,255,0.18);
-  }
-
-  .nav-account {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-right: 10px;
-  }
-
-  .nav-user {
-    font-size: 0.9rem;
-    color: rgba(255,255,255,0.85);
-    text-shadow: 0 1px 4px rgba(0,0,0,0.6);
-    white-space: nowrap;
-  }
-
-  .login-btn {
-    background: rgba(255,255,255,0.08);
-    border: 1px solid rgba(255,255,255,0.4);
-    white-space: nowrap;
-    cursor: pointer;
-    font-family: inherit;
-  }
-
-  .container {
+  .content {
     position: relative;
     z-index: 1;
-    max-width: 820px;
-    margin: 0 auto;
-    padding: 20px 20px 70px;
+    max-width: 520px;
   }
-
   h1 {
-    font-size: clamp(2rem, 5vw, 3rem);
-    letter-spacing: 1px;
+    font-size: clamp(1.8rem, 5vw, 2.8rem);
+    letter-spacing: 2px;
     text-shadow: 0 2px 10px rgba(0,0,0,0.6);
-    margin-bottom: 10px;
+    margin-bottom: 14px;
   }
-
-  p.lead {
-    font-size: clamp(1rem, 2.2vw, 1.15rem);
+  p {
     font-weight: 300;
-    color: rgba(255,255,255,0.9);
-    margin-bottom: 28px;
-    max-width: 62ch;
-  }
-
-  .panel {
-    background: rgba(10, 20, 25, 0.55);
-    border: 1px solid rgba(255,255,255,0.18);
-    border-radius: 18px;
-    padding: 24px;
+    line-height: 1.6;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.6);
     margin-bottom: 24px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+  }
+  a.knap {
+    display: inline-block;
+    padding: 12px 26px;
+    color: #fff;
+    text-decoration: none;
+    border: 1px solid rgba(255,255,255,0.6);
+    border-radius: 26px;
+    background: rgba(255,255,255,0.12);
     backdrop-filter: blur(4px);
   }
-
-  .panel h2 {
-    font-size: 1.35rem;
-    margin-bottom: 16px;
-    letter-spacing: 0.5px;
-  }
-
-  /* Tjekliste over det, man skal have ved hånden. */
-  .checklist {
-    list-style: none;
-    display: grid;
-    gap: 12px;
-  }
-
-  .checklist li {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    line-height: 1.5;
-  }
-
-  .checklist li::before {
-    content: "✓";
-    flex: 0 0 auto;
-    width: 24px;
-    height: 24px;
-    margin-top: 1px;
-    border-radius: 50%;
-    background: rgba(70, 170, 110, 0.35);
-    border: 1px solid rgba(150, 230, 180, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.85rem;
-  }
-
-  .checklist strong { display: block; }
-
-  .checklist span {
-    color: rgba(255,255,255,0.8);
-    font-size: 0.92rem;
-  }
-
-  .steps {
-    list-style: none;
-    counter-reset: step;
-    display: grid;
-    gap: 16px;
-  }
-
-  .steps li {
-    counter-increment: step;
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-  }
-
-  .steps li::before {
-    content: counter(step);
-    flex: 0 0 auto;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.14);
-    border: 1px solid rgba(255,255,255,0.45);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    font-size: 1rem;
-  }
-
-  .steps strong {
-    display: block;
-    margin-bottom: 3px;
-  }
-
-  .steps span {
-    color: rgba(255,255,255,0.85);
-    font-size: 0.95rem;
-    line-height: 1.5;
-  }
-
-  /* Selve tilmeldingsknappen. */
-  .signup {
-    text-align: center;
-    padding: 26px 24px;
-  }
-
-  .signup-btn {
-    display: inline-block;
-    background: rgba(45, 115, 190, 0.75);
-    color: #fff;
-    text-decoration: none;
-    font-size: 1.15rem;
-    font-weight: 600;
-    letter-spacing: 1px;
-    padding: 16px 40px;
-    border-radius: 12px;
-    border: 1px solid rgba(160, 205, 255, 0.7);
-    box-shadow: 0 6px 18px rgba(0,0,0,0.3);
-    transition: background 0.2s ease, transform 0.1s ease;
-  }
-
-  .signup-btn:hover { background: rgba(60, 140, 220, 0.9); }
-  .signup-btn:active { transform: translateY(1px); }
-
-  .signup-note {
-    margin-top: 14px;
-    font-size: 0.88rem;
-    color: rgba(255,255,255,0.75);
-  }
-
-  .todo {
-    background: rgba(190, 140, 20, 0.32);
-    border: 1px solid rgba(255, 210, 120, 0.6);
-    border-radius: 10px;
-    padding: 14px 16px;
-    font-size: 0.92rem;
-    line-height: 1.55;
-    color: #ffeec9;
-    margin-bottom: 24px;
-  }
-
-  .todo strong { color: #fff; }
-
-  .todo code {
-    font-family: Consolas, 'Courier New', monospace;
-    background: rgba(0,0,0,0.35);
-    padding: 1px 5px;
-    border-radius: 4px;
-    word-break: break-all;
-  }
-
-  .todo ol {
-    margin: 10px 0 0 20px;
-    display: grid;
-    gap: 6px;
-  }
-
-  .faq dt {
-    font-weight: 600;
-    margin-top: 14px;
-  }
-
-  .faq dt:first-child { margin-top: 0; }
-
-  .faq dd {
-    margin: 4px 0 0;
-    color: rgba(255,255,255,0.82);
-    font-size: 0.95rem;
-    line-height: 1.55;
-  }
-
-  /* Login-dialog — samme som på de øvrige sider. */
-  .modal {
-    position: fixed;
-    inset: 0;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 20;
-  }
-
-  .modal.open { display: flex; }
-
-  .modal-content {
-    background: rgba(14, 22, 27, 0.94);
-    border: 1px solid rgba(255,255,255,0.2);
-    border-radius: 16px;
-    padding: 24px;
-    width: min(92vw, 380px);
-    box-shadow: 0 20px 50px rgba(0,0,0,0.35);
-  }
-
-  .modal-content h2 {
-    margin-bottom: 18px;
-    text-align: center;
-    font-size: 1.5rem;
-  }
-
-  .modal-content label {
-    display: block;
-    margin-bottom: 8px;
-    font-size: 0.9rem;
-    color: rgba(255,255,255,0.9);
-  }
-
-  .modal-content input {
-    width: 100%;
-    margin-bottom: 14px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.2);
-    background: rgba(255,255,255,0.08);
-    color: #fff;
-    font: inherit;
-  }
-
-  .modal-actions {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    margin-top: 8px;
-  }
-
-  .modal-actions button {
-    background: rgba(255,255,255,0.12);
-    color: #fff;
-    border: 1px solid rgba(255,255,255,0.4);
-    border-radius: 10px;
-    padding: 10px 16px;
-    cursor: pointer;
-    font: inherit;
-  }
-
-  .close-btn {
-    background: transparent;
-    border: none;
-    color: rgba(255,255,255,0.8);
-    font-size: 1.5rem;
-    cursor: pointer;
-    line-height: 1;
-  }
-
-  .login-error {
-    display: none;
-    margin-bottom: 14px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: rgba(180, 40, 40, 0.35);
-    color: #ffdede;
-    font-size: 0.9rem;
-    text-align: left;
-  }
-
-  .login-error.show { display: block; }
-
-  footer {
-    position: relative;
-    z-index: 1;
-    text-align: center;
-    padding: 10px 10px 30px;
-    font-size: 0.85rem;
-    color: rgba(255,255,255,0.75);
-    text-shadow: 0 1px 4px rgba(0,0,0,0.6);
-  }
-
-  @media (max-width: 520px) {
-    .signup-btn {
-      display: block;
-      width: 100%;
-      padding: 16px 20px;
-    }
-  }
+  a.knap:hover { background: rgba(255,255,255,0.22); }
 </style>
-<link rel="stylesheet" href="mobile-nav.css">
-<script src="mobile-nav.js" defer></script>
 </head>
 <body>
-  <nav>
-    <div class="nav-links">
-      <a href="index.html">Forside</a>
-      <a href="bestyrelsen.php">Bestyrelsen</a>
-      <a href="hjertestarter.html">Hjertestarter</a>
-      <a href="omraade.html">Området</a>
-      <a href="aarshjul.php">Årshjul</a>
-      <a href="ny-beboer.php" data-guest-only>Ny beboer</a>
-      <a href="vedtaegter.php" data-members-only hidden>Vedtægter</a>
-      <a href="medlemsfotos.php" data-members-only hidden>Medlemsfotos</a>
-      <a href="generalforsamling.php" data-members-only hidden>Generalforsamling</a>
-      <a href="besked.php" data-board-only hidden>Beskeder</a>
-      <a href="admin.php" data-board-only hidden>Admin</a>
-    </div>
-    <div class="nav-account">
-      <span class="nav-user" data-user-name hidden></span>
-      <button type="button" class="login-btn" data-open-login>Login</button>
-      <a href="logout.php" class="login-btn" data-logout hidden>Log ud</a>
-    </div>
-  </nav>
-
-  <div class="modal" id="loginModal" aria-hidden="true">
-    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h2 id="loginTitle">Log ind</h2>
-        <button type="button" class="close-btn" aria-label="Luk" data-close-login>&times;</button>
-      </div>
-      <p class="login-error" id="loginError" role="alert"></p>
-
-      <form method="post" action="login.php">
-        <input type="hidden" name="next" value="medlemsfotos.php">
-
-        <label for="loginUser">Brugernavn eller mail</label>
-        <input id="loginUser" type="text" name="username" placeholder="Brugernavn eller mail"
-               autocomplete="username" required>
-
-        <label for="loginPass">Adgangskode</label>
-        <input id="loginPass" type="password" name="password" placeholder="Adgangskode"
-               autocomplete="current-password" required>
-
-        <div class="modal-actions">
-          <button type="button" data-close-login>Annuller</button>
-          <button type="submit">Log ind</button>
-        </div>
-      </form>
-    </div>
+  <div class="content">
+    <h1>Kontingent</h1>
+    <p>Betalingsservice er erstattet af kortbetaling i medlemsområdet. Du
+      bliver sendt videre — sker der ikke noget, så tryk herunder.</p>
+    <a class="knap" href="kontingent.php">Gå til kontingent</a>
   </div>
-
-  <div class="container">
-    <h1>Betalingsservice</h1>
-    <p class="lead">
-      Du kan tilmelde kontingentet til Betalingsservice, så det bliver trukket
-      automatisk fra din konto. Så skal du ikke huske at betale hvert år, og
-      foreningen slipper for at rykke.
-    </p>
-
-    <!-- =====================================================================
-         TIL BESTYRELSEN — SLET DENNE BOKS, NÅR LINKET ER SAT IND
-         ===================================================================== -->
-    <div class="todo">
-      <strong>Tilmeldingslinket mangler.</strong>
-      Knappen nedenfor virker først, når foreningens eget BS-tilmeldingslink er
-      sat ind. Linket kan <em>ikke</em> skrives i hånden — det indeholder en
-      kontrolkode (<code>pbscheck</code>), som Betalingsservice danner ud fra
-      foreningens kreditornummer.
-      <ol>
-        <li>Foreningen skal have en Betalingsservice-kreditoraftale. Den oprettes gennem banken.</li>
-        <li>Log på Mastercard Connect Nordics med MitID, og gå til BS Customer Portal → Tilmeldingslink.</li>
-        <li>Vælg linktype, udfyld kreditoroplysninger, og dan linket.</li>
-        <li>Erstat <code>INDSAET_TILMELDINGSLINK_HER</code> i <code>betalingsservice.html</code> med det dannede link, og slet denne boks.</li>
-      </ol>
-    </div>
-
-    <div class="panel">
-      <h2>Sådan tilmelder du dig</h2>
-      <ol class="steps">
-        <li>
-          <div>
-            <strong>Find oplysningerne frem</strong>
-            <span>Du skal bruge MitID, dit reg.- og kontonummer samt dit medlemsnummer.</span>
-          </div>
-        </li>
-        <li>
-          <div>
-            <strong>Klik på knappen herunder</strong>
-            <span>Formularen åbner i et nyt vindue hos Betalingsservice. Den er ikke en del af foreningens hjemmeside.</span>
-          </div>
-        </li>
-        <li>
-          <div>
-            <strong>Udfyld og godkend med MitID</strong>
-            <span>Du bekræfter aftalen med MitID, præcis som når du godkender andre betalinger.</span>
-          </div>
-        </li>
-        <li>
-          <div>
-            <strong>Se aftalen på din næste betalingsoversigt</strong>
-            <span>Tilmeldingen bekræftes på oversigten fra din bank. Kontakt kassereren, hvis den ikke dukker op.</span>
-          </div>
-        </li>
-      </ol>
-    </div>
-
-    <div class="panel signup">
-      <!-- ===== TILMELDINGSLINK — INDSÆT FORENINGENS EGET LINK HER ========= -->
-      <a class="signup-btn"
-         href="INDSAET_TILMELDINGSLINK_HER"
-         target="_blank" rel="noopener">Tilmeld Betalingsservice</a>
-      <!-- ================================================================== -->
-
-      <p class="signup-note">Åbner Betalingsservice i et nyt vindue. Du godkender med MitID.</p>
-    </div>
-
-    <div class="panel">
-      <h2>Det skal du have klar</h2>
-      <ul class="checklist">
-        <li>
-          <div>
-            <strong>MitID</strong>
-            <span>Til at godkende aftalen.</span>
-          </div>
-        </li>
-        <li>
-          <div>
-            <strong>Reg.nr. og kontonummer</strong>
-            <span>På den konto, kontingentet skal trækkes fra.</span>
-          </div>
-        </li>
-        <li>
-          <div>
-            <strong>Dit medlemsnummer</strong>
-            <span>Står på opkrævningen fra foreningen. Er du i tvivl, så spørg kassereren.</span>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="panel">
-      <h2>Spørgsmål og svar</h2>
-      <dl class="faq">
-        <dt>Binder jeg mig til noget?</dt>
-        <dd>Nej. En Betalingsservice-aftale kan altid afmeldes igen — enten i din netbank eller på din betalingsoversigt.</dd>
-
-        <dt>Hvad hvis kontingentet ændrer sig?</dt>
-        <dd>Beløbet fremgår af betalingsoversigten, inden det trækkes. Du kan afvise en enkelt betaling, hvis noget ser forkert ud.</dd>
-
-        <dt>Kan jeg stadig betale manuelt?</dt>
-        <dd>Ja. Tilmelding til Betalingsservice er frivillig — du kan fortsat betale ved bankoverførsel.</dd>
-
-        <dt>Indtaster jeg mine kontooplysninger på foreningens hjemmeside?</dt>
-        <dd>Nej. Knappen sender dig videre til Betalingsservice, og alle oplysninger indtastes dér. Foreningen ser hverken dit kontonummer eller dit MitID.</dd>
-      </dl>
-    </div>
-  </div>
-
-  <footer>&copy; 2026 Grundejerforeningen Hesselbjerg Nord</footer>
-
-  <script>
-    const loginModal = document.getElementById('loginModal');
-    const openLoginButtons = document.querySelectorAll('[data-open-login]');
-    const closeLoginButtons = document.querySelectorAll('[data-close-login]');
-
-    openLoginButtons.forEach((button) => {
-      button.addEventListener('click', () => {
-        loginModal.classList.add('open');
-        loginModal.setAttribute('aria-hidden', 'false');
-      });
-    });
-
-    closeLoginButtons.forEach((button) => {
-      button.addEventListener('click', () => {
-        loginModal.classList.remove('open');
-        loginModal.setAttribute('aria-hidden', 'true');
-      });
-    });
-
-    loginModal.addEventListener('click', (event) => {
-      if (event.target === loginModal) {
-        loginModal.classList.remove('open');
-        loginModal.setAttribute('aria-hidden', 'true');
-      }
-    });
-
-    const loginForm = loginModal.querySelector('form');
-    const loginError = document.getElementById('loginError');
-
-    // Fejlkoder fra login.php (bruges kun, når JavaScript er slået fra og
-    // browseren er blevet sendt tilbage hertil med ?error=...).
-    const LOGIN_ERRORS = {
-      empty: 'Udfyld både brugernavn og adgangskode.',
-      throttled: 'For mange forsøg. Vent et minut, og prøv igen.',
-      auth: 'Forkert brugernavn eller adgangskode.',
-      request: 'Ugyldig forespørgsel.',
-    };
-
-    function showLoginError(message) {
-      loginError.textContent = message;
-      loginError.classList.add('show');
-    }
-
-    // Navigationen tilpasses efter, om den besøgende er logget ind.
-    fetch('session-status.php', { credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((status) => {
-        if (!status || !status.loggedIn) {
-          return;
-        }
-
-
-        // Tilmeldingen er til nye beboere — den skal ikke fylde i menuen,
-        // når man allerede er logget ind.
-        if (status.role === 'bestyrelse') {
-          document.querySelectorAll('[data-board-only]').forEach((el) => { el.hidden = false; });
-        }
-
-        document.querySelectorAll('[data-guest-only]').forEach((el) => { el.hidden = true; });
-
-        document.querySelectorAll('[data-members-only], [data-logout]').forEach((el) => {
-          el.hidden = false;
-        });
-
-        document.querySelectorAll('[data-open-login]').forEach((el) => {
-          el.hidden = true;
-        });
-
-        document.querySelectorAll('[data-user-name]').forEach((el) => {
-          el.textContent = status.displayName || '';
-          el.hidden = !status.displayName;
-        });
-      })
-      .catch(() => {
-        // Uden svar bliver menuen stående som "ikke logget ind".
-      });
-
-    loginForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      loginError.classList.remove('show');
-
-      const submitButton = loginForm.querySelector('button[type="submit"]');
-      submitButton.disabled = true;
-
-      fetch('login.php', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Accept': 'application/json' },
-        body: new FormData(loginForm),
-      })
-        .then((response) => response.json())
-        .then((result) => {
-          if (result.ok) {
-            window.location.href = result.redirect || 'medlemsfotos.php';
-            return;
-          }
-
-          submitButton.disabled = false;
-          showLoginError(result.message || 'Login mislykkedes.');
-        })
-        .catch(() => {
-          submitButton.disabled = false;
-          showLoginError('Der kunne ikke oprettes forbindelse. Prøv igen.');
-        });
-    });
-
-    // index.html?login=1 åbner loginvinduet med det samme — det er dertil,
-    // medlemssider sender besøgende uden login.
-    const params = new URLSearchParams(window.location.search);
-
-    if (params.get('login') === '1') {
-      loginModal.classList.add('open');
-      loginModal.setAttribute('aria-hidden', 'false');
-
-      const errorCode = params.get('error');
-
-      if (errorCode) {
-        showLoginError(LOGIN_ERRORS[errorCode] || 'Login mislykkedes. Prøv igen.');
-      }
-
-      const next = params.get('next');
-      const nextField = loginForm.querySelector('input[name="next"]');
-
-      if (next && /^[a-z0-9._-]+\.(php|html)$/i.test(next)) {
-        nextField.value = next;
-      }
-    }
-  </script>
 </body>
 </html>

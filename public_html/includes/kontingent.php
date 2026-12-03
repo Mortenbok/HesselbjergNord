@@ -1,0 +1,599 @@
+<?php
+/**
+ * Kontingent med kortbetaling via QuickPay.
+ *
+ * Et medlem tilmelder husstandens kort på kontingent.php. Kortet gemmes hos
+ * QuickPay som et abonnement (en "kortaftale"); foreningen ser aldrig
+ * kortnummeret. Én gang om året, på trækdatoen, trækker
+ * kontingent-traek.php (startet af GitHub Actions hver morgen, se
+ * .github/workflows/kontingent.yml) årets kontingent på alle aktive aftaler.
+ *
+ * Regler:
+ *   - Én aktiv aftale pr. husstand (vedtægternes § 2: kontingent pr.
+ *     ejendom). Tilmelder en anden på adressen sig — ny ejer eller nyt kort —
+ *     afløser den nye aftale den gamle, når kortet er godkendt.
+ *   - Tilmelding trækker INGEN penge. Første træk sker på den første
+ *     trækdato efter tilmeldingen. Så kan en husstand, der allerede har
+ *     betalt årets kontingent på anden vis, ikke komme til at betale to gange.
+ *   - Samme husstand trækkes aldrig to gange for samme år. Et afvist kort
+ *     prøves op til KONTINGENT_FORSOEG gange med KONTINGENT_PAUSE_DAGE
+ *     dages mellemrum; derefter får medlemmet en mail.
+ *   - Kontingentets størrelse og trækdatoen retter bestyrelsen på admin.php.
+ */
+
+require_once __DIR__ . '/quickpay.php';
+require_once __DIR__ . '/admin.php';
+
+/** Antal forsøg pr. husstand pr. år, før vi giver op og skriver til medlemmet. */
+const KONTINGENT_FORSOEG = 3;
+
+/** Dage mellem to forsøg på et afvist kort. */
+const KONTINGENT_PAUSE_DAGE = 3;
+
+/** Trækdatoen, hvis bestyrelsen ikke har valgt en (måned-dag). */
+const KONTINGENT_STANDARD_DATO = '03-01';
+
+// ---------------------------------------------------------------------------
+// Indstillinger
+// ---------------------------------------------------------------------------
+
+function kontingent_indstilling(PDO $pdo, string $noegle, string $standard = ''): string
+{
+    $stmt = $pdo->prepare('SELECT vaerdi FROM indstillinger WHERE noegle = :n');
+    $stmt->execute([':n' => $noegle]);
+    $v = $stmt->fetchColumn();
+
+    return $v === false ? $standard : (string)$v;
+}
+
+function kontingent_gem_indstilling(PDO $pdo, string $noegle, string $vaerdi, string $hvem): void
+{
+    $pdo->prepare(
+        'INSERT INTO indstillinger (noegle, vaerdi, updated_by) VALUES (:n, :v, :h)
+         ON DUPLICATE KEY UPDATE vaerdi = VALUES(vaerdi), updated_by = VALUES(updated_by)'
+    )->execute([':n' => $noegle, ':v' => $vaerdi, ':h' => $hvem]);
+}
+
+/** Årets kontingent i øre. 0 = ikke sat, og så kan ingen tilmelde sig. */
+function kontingent_beloeb(PDO $pdo): int
+{
+    return max(0, (int)kontingent_indstilling($pdo, 'kontingent_beloeb', '0'));
+}
+
+/** Trækdatoen som "MM-DD". */
+function kontingent_traekdato(PDO $pdo): string
+{
+    $d = kontingent_indstilling($pdo, 'kontingent_traekdato', KONTINGENT_STANDARD_DATO);
+
+    return preg_match('/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/', $d) ? $d : KONTINGENT_STANDARD_DATO;
+}
+
+/** Trækdatoen i et bestemt år som "ÅÅÅÅ-MM-DD". 29. februar bliver 28. i ikke-skudår. */
+function kontingent_traekdag(PDO $pdo, int $aar): string
+{
+    [$m, $d] = array_map('intval', explode('-', kontingent_traekdato($pdo)));
+    $d = min($d, (int)date('t', mktime(0, 0, 0, $m, 1, $aar)));
+
+    return sprintf('%04d-%02d-%02d', $aar, $m, $d);
+}
+
+/** Næste trækdag fra i dag (i dag tæller med). */
+function kontingent_naeste_traekdag(PDO $pdo): string
+{
+    $iaar = kontingent_traekdag($pdo, (int)date('Y'));
+
+    return $iaar >= date('Y-m-d') ? $iaar : kontingent_traekdag($pdo, (int)date('Y') + 1);
+}
+
+/** 125000 øre → "1.250,00 kr." */
+function kontingent_kr(int $oere): string
+{
+    return number_format($oere / 100, 2, ',', '.') . ' kr.';
+}
+
+/** "1. marts 2027" */
+function kontingent_dato(string $dato): string
+{
+    $t = strtotime($dato);
+    $maaneder = ['', 'januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli',
+                 'august', 'september', 'oktober', 'november', 'december'];
+
+    return $t ? (int)date('j', $t) . '. ' . $maaneder[(int)date('n', $t)] . ' ' . date('Y', $t) : $dato;
+}
+
+// ---------------------------------------------------------------------------
+// Opslag
+// ---------------------------------------------------------------------------
+
+/** Husstanden, den loggede bruger hører til (ud fra users.address), eller null. */
+function kontingent_husstand_for_bruger(PDO $pdo, int $userId): ?array
+{
+    $stmt = $pdo->prepare('SELECT address FROM users WHERE id = :id');
+    $stmt->execute([':id' => $userId]);
+    $adresse = trim((string)$stmt->fetchColumn());
+
+    return $adresse !== '' ? admin_hus($pdo, $adresse) : null;
+}
+
+/** Husstandens aktive aftale, eller null. */
+function kontingent_aktiv_aftale(PDO $pdo, string $husstand): ?array
+{
+    $stmt = $pdo->prepare(
+        "SELECT * FROM kontingent_aftale WHERE husstand = :h AND status = 'aktiv'
+          ORDER BY aktiv_at DESC LIMIT 1"
+    );
+    $stmt->execute([':h' => $husstand]);
+
+    return $stmt->fetch() ?: null;
+}
+
+/** Husstandens betalinger, nyeste først. */
+function kontingent_betalinger(PDO $pdo, string $husstand): array
+{
+    $stmt = $pdo->prepare('SELECT * FROM kontingent_betaling WHERE husstand = :h ORDER BY aar DESC, id DESC');
+    $stmt->execute([':h' => $husstand]);
+
+    return $stmt->fetchAll();
+}
+
+/** Er årets kontingent betalt med kort for husstanden? */
+function kontingent_betalt(PDO $pdo, string $husstand, int $aar): bool
+{
+    $stmt = $pdo->prepare(
+        "SELECT 1 FROM kontingent_betaling WHERE husstand = :h AND aar = :a AND status = 'betalt' LIMIT 1"
+    );
+    $stmt->execute([':h' => $husstand, ':a' => $aar]);
+
+    return (bool)$stmt->fetchColumn();
+}
+
+// ---------------------------------------------------------------------------
+// Tilmelding
+// ---------------------------------------------------------------------------
+
+/**
+ * Opretter en kortaftale hos QuickPay og returnerer adressen på
+ * betalingsvinduet, hvor medlemmet skriver sit kort. Der trækkes intet nu.
+ *
+ * Returnerer ['ok' => bool, 'url' => string, 'fejl' => string].
+ */
+function kontingent_tilmeld(PDO $pdo, array $hus, array $bruger, string $base): array
+{
+    $beloeb = kontingent_beloeb($pdo);
+
+    if (!qp_klar()) {
+        return ['ok' => false, 'url' => '', 'fejl' => 'Kortbetaling er ikke sat op endnu.'];
+    }
+
+    if ($beloeb <= 0) {
+        return ['ok' => false, 'url' => '', 'fejl' => 'Bestyrelsen har ikke sat kontingentets størrelse endnu.'];
+    }
+
+    $pdo->prepare(
+        'INSERT INTO kontingent_aftale (husstand, adresse, user_id, navn, mail)
+         VALUES (:h, :a, :u, :n, :m)'
+    )->execute([
+        ':h' => $hus['noegle'], ':a' => $hus['adresse'], ':u' => (int)$bruger['id'],
+        ':n' => (string)$bruger['display_name'], ':m' => (string)$bruger['username'],
+    ]);
+    $id = (int)$pdo->lastInsertId();
+    $ordre = kontingent_ordre_aftale($id);
+
+    $sub = qp_kald('POST', '/subscriptions', [
+        'order_id' => $ordre,
+        'currency' => 'DKK',
+        'description' => 'Kontingent Hesselbjerg Nord — ' . $hus['adresse'],
+    ]);
+
+    if (!$sub['ok'] || empty($sub['data']['id'])) {
+        error_log('kontingent_tilmeld: ' . $sub['fejl']);
+
+        return ['ok' => false, 'url' => '', 'fejl' => 'QuickPay kunne ikke oprette aftalen. Prøv igen om lidt.'];
+    }
+
+    $qpId = (int)$sub['data']['id'];
+    $pdo->prepare('UPDATE kontingent_aftale SET qp_id = :q WHERE id = :id')->execute([':q' => $qpId, ':id' => $id]);
+
+    $link = qp_kald('PUT', '/subscriptions/' . $qpId . '/link', [
+        'amount' => $beloeb,
+        'language' => 'da',
+        'continue_url' => $base . '/kontingent.php?retur=ok',
+        'cancel_url' => $base . '/kontingent.php?retur=annulleret',
+        'callback_url' => $base . '/kontingent-callback.php',
+    ]);
+
+    if (!$link['ok'] || empty($link['data']['url'])) {
+        error_log('kontingent_tilmeld link: ' . $link['fejl']);
+
+        return ['ok' => false, 'url' => '', 'fejl' => 'QuickPay kunne ikke åbne betalingsvinduet. Prøv igen om lidt.'];
+    }
+
+    return ['ok' => true, 'url' => (string)$link['data']['url'], 'fejl' => ''];
+}
+
+function kontingent_ordre_aftale(int $id): string
+{
+    return 'hbnA' . str_pad((string)$id, 6, '0', STR_PAD_LEFT);
+}
+
+function kontingent_ordre_betaling(int $id): string
+{
+    return 'hbnB' . str_pad((string)$id, 7, '0', STR_PAD_LEFT);
+}
+
+// ---------------------------------------------------------------------------
+// Svar fra QuickPay (callback og opslag)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tager imod et abonnement fra QuickPay (callback eller GET). Er kortet
+ * godkendt, bliver aftalen aktiv, og en tidligere aftale på husstanden
+ * afløses og lukkes hos QuickPay.
+ */
+function kontingent_opdater_aftale(PDO $pdo, array $sub): void
+{
+    $qpId = (int)($sub['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT * FROM kontingent_aftale WHERE qp_id = :q LIMIT 1');
+    $stmt->execute([':q' => $qpId]);
+    $aftale = $stmt->fetch();
+
+    if (!$aftale || $aftale['status'] !== 'oprettet' || empty($sub['accepted'])) {
+        // Kortet skiftes ikke her, men brugeren kan have tilføjet et nyt på
+        // samme aftale. Opdatér kun teksten.
+        if ($aftale && $aftale['status'] === 'aktiv' && qp_kort_tekst($sub) !== '') {
+            $pdo->prepare('UPDATE kontingent_aftale SET kort = :k WHERE id = :id')
+                ->execute([':k' => qp_kort_tekst($sub), ':id' => (int)$aftale['id']]);
+        }
+
+        return;
+    }
+
+    $pdo->prepare(
+        "UPDATE kontingent_aftale
+            SET status = 'aktiv', aktiv_at = NOW(), kort = :k, test = :t
+          WHERE id = :id AND status = 'oprettet'"
+    )->execute([
+        ':k' => qp_kort_tekst($sub),
+        ':t' => !empty($sub['test_mode']) ? 1 : 0,
+        ':id' => (int)$aftale['id'],
+    ]);
+
+    // Andre aktive aftaler på husstanden (gammelt kort, tidligere ejer).
+    $gamle = $pdo->prepare(
+        "SELECT * FROM kontingent_aftale WHERE husstand = :h AND status = 'aktiv' AND id <> :id"
+    );
+    $gamle->execute([':h' => $aftale['husstand'], ':id' => (int)$aftale['id']]);
+
+    foreach ($gamle->fetchAll() as $g) {
+        kontingent_luk_aftale($pdo, $g, 'erstattet', 'ny tilmelding');
+    }
+}
+
+/**
+ * Tager imod en betaling fra QuickPay (callback eller GET) og afgør, om
+ * den er betalt, afvist eller stadig i gang. Sender kvittering ved betaling.
+ */
+function kontingent_opdater_betaling(PDO $pdo, array $betaling): void
+{
+    $qpId = (int)($betaling['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT * FROM kontingent_betaling WHERE qp_id = :q LIMIT 1');
+    $stmt->execute([':q' => $qpId]);
+    $raekke = $stmt->fetch();
+
+    if (!$raekke) {
+        // Kan være første callback, før vi nåede at gemme id'et: find på ordrenummeret.
+        $ordre = (string)($betaling['order_id'] ?? '');
+
+        if (!preg_match('/^hbnB0*(\d+)$/', $ordre, $m)) {
+            return;
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM kontingent_betaling WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => (int)$m[1]]);
+        $raekke = $stmt->fetch();
+
+        if (!$raekke) {
+            return;
+        }
+
+        $pdo->prepare('UPDATE kontingent_betaling SET qp_id = :q WHERE id = :id AND qp_id IS NULL')
+            ->execute([':q' => $qpId, ':id' => (int)$raekke['id']]);
+    }
+
+    if ($raekke['status'] !== 'afventer') {
+        return;
+    }
+
+    $op = qp_sidste_operation($betaling);
+    $state = (string)($betaling['state'] ?? '');
+    $godkendt = (string)($op['qp_status_code'] ?? '') === '20000';
+    $iGang = !empty($op['pending']);
+
+    if ($state === 'processed' || (!empty($betaling['accepted']) && ($op['type'] ?? '') === 'capture' && $godkendt && !$iGang)) {
+        $pdo->prepare(
+            "UPDATE kontingent_betaling SET status = 'betalt', afgjort_at = NOW(), test = :t
+              WHERE id = :id AND status = 'afventer'"
+        )->execute([':t' => !empty($betaling['test_mode']) ? 1 : 0, ':id' => (int)$raekke['id']]);
+
+        kontingent_send_kvittering($pdo, (int)$raekke['id']);
+
+        return;
+    }
+
+    if ($state === 'rejected' || ($op !== [] && !$iGang && !$godkendt)) {
+        $fejl = trim((string)($op['aq_status_msg'] ?? '') ?: (string)($op['qp_status_msg'] ?? 'Afvist'));
+        $pdo->prepare(
+            "UPDATE kontingent_betaling SET status = 'afvist', afgjort_at = NOW(), fejl = :f
+              WHERE id = :id AND status = 'afventer'"
+        )->execute([':f' => mb_substr($fejl, 0, 255), ':id' => (int)$raekke['id']]);
+
+        kontingent_maaske_skriv_om_afvist($pdo, $raekke);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Afmelding
+// ---------------------------------------------------------------------------
+
+/** Lukker en aftale hos QuickPay og hos os. $status er 'afmeldt' eller 'erstattet'. */
+function kontingent_luk_aftale(PDO $pdo, array $aftale, string $status, string $hvem): bool
+{
+    if (!empty($aftale['qp_id'])) {
+        $svar = qp_kald('POST', '/subscriptions/' . (int)$aftale['qp_id'] . '/cancel');
+
+        // 404/409: findes ikke længere eller er allerede lukket hos QuickPay.
+        if (!$svar['ok'] && !in_array($svar['status'], [404, 409], true)) {
+            error_log('kontingent_luk_aftale: ' . $svar['fejl']);
+
+            return false;
+        }
+    }
+
+    $pdo->prepare(
+        'UPDATE kontingent_aftale SET status = :s, afmeldt_at = NOW(), afmeldt_af = :h WHERE id = :id'
+    )->execute([':s' => $status, ':h' => mb_substr($hvem, 0, 255), ':id' => (int)$aftale['id']]);
+
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Det årlige træk
+// ---------------------------------------------------------------------------
+
+/**
+ * Kører hver morgen. Gør noget, når trækdatoen er nået:
+ *   1. Slår betalinger op, der har ventet over 15 minutter på svar.
+ *   2. Trækker årets kontingent på hver aktiv aftale, der var aktiv før
+ *      trækdagen, og hvor husstanden ikke allerede har betalt eller har
+ *      en betaling i gang for året.
+ *
+ * Returnerer en opsummering til loggen i GitHub Actions.
+ */
+function kontingent_koersel(PDO $pdo, string $base): array
+{
+    $ud = ['opdateret' => 0, 'trukket' => 0, 'fejl' => 0, 'aar' => null, 'besked' => ''];
+
+    if (!qp_klar()) {
+        $ud['besked'] = 'QuickPay er ikke sat op.';
+
+        return $ud;
+    }
+
+    // 1. Svar, vi ikke har fået callback på.
+    $venter = $pdo->query(
+        "SELECT * FROM kontingent_betaling WHERE status = 'afventer' AND qp_id IS NOT NULL
+            AND created_at < NOW() - INTERVAL 15 MINUTE"
+    )->fetchAll();
+
+    foreach ($venter as $b) {
+        $svar = qp_kald('GET', '/payments/' . (int)$b['qp_id']);
+
+        if ($svar['ok']) {
+            kontingent_opdater_betaling($pdo, $svar['data']);
+            $ud['opdateret']++;
+        }
+    }
+
+    // 2. Årets træk.
+    $aar = (int)date('Y');
+    $traekdag = kontingent_traekdag($pdo, $aar);
+    $beloeb = kontingent_beloeb($pdo);
+    $ud['aar'] = $aar;
+
+    if (date('Y-m-d') < $traekdag) {
+        $ud['besked'] = 'Trækdagen (' . $traekdag . ') er ikke nået.';
+
+        return $ud;
+    }
+
+    if ($beloeb <= 0) {
+        $ud['besked'] = 'Kontingentet er ikke sat.';
+
+        return $ud;
+    }
+
+    $aftaler = $pdo->query("SELECT * FROM kontingent_aftale WHERE status = 'aktiv' ORDER BY id")->fetchAll();
+
+    foreach ($aftaler as $a) {
+        // Tilmeldt efter trækdagen: først næste år — medmindre husstanden
+        // allerede var i gang i år (fx skiftede kort efter et afvist træk).
+        if ($a['aktiv_at'] >= $traekdag . ' 00:00:00' && !kontingent_har_forsoeg($pdo, $a['husstand'], $aar)) {
+            continue;
+        }
+
+        if (!kontingent_skal_traekkes($pdo, $a, $aar)) {
+            continue;
+        }
+
+        $svar = kontingent_traek($pdo, $a, $aar, $beloeb, $base);
+        $svar ? $ud['trukket']++ : $ud['fejl']++;
+    }
+
+    $ud['besked'] = 'Færdig.';
+
+    return $ud;
+}
+
+/** Har husstanden et træk (uanset udfald) for året? */
+function kontingent_har_forsoeg(PDO $pdo, string $husstand, int $aar): bool
+{
+    $stmt = $pdo->prepare('SELECT 1 FROM kontingent_betaling WHERE husstand = :h AND aar = :a LIMIT 1');
+    $stmt->execute([':h' => $husstand, ':a' => $aar]);
+
+    return (bool)$stmt->fetchColumn();
+}
+
+/**
+ * Skal aftalen trækkes for året nu? Nej, hvis husstanden har betalt eller
+ * har et træk i gang, eller hvis netop dette kort er afvist
+ * KONTINGENT_FORSOEG gange (et nyt kort starter forfra).
+ */
+function kontingent_skal_traekkes(PDO $pdo, array $aftale, int $aar): bool
+{
+    $stmt = $pdo->prepare(
+        "SELECT
+            SUM(status IN ('betalt', 'afventer')) AS faerdig,
+            SUM(status = 'afvist' AND aftale_id = :id) AS afvist,
+            MAX(CASE WHEN status = 'afvist' AND aftale_id = :id2 THEN afgjort_at END)
+                > NOW() - INTERVAL " . KONTINGENT_PAUSE_DAGE . " DAY AS for_tidligt
+           FROM kontingent_betaling WHERE husstand = :h AND aar = :a"
+    );
+    $stmt->execute([':id' => (int)$aftale['id'], ':id2' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':a' => $aar]);
+    $r = $stmt->fetch() ?: [];
+
+    return (int)($r['faerdig'] ?? 0) === 0
+        && (int)($r['afvist'] ?? 0) < KONTINGENT_FORSOEG
+        && !(int)($r['for_tidligt'] ?? 0);
+}
+
+/** Trækker ét års kontingent på en aftale. Returnerer true, hvis QuickPay tog imod. */
+function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string $base): bool
+{
+    $pdo->prepare(
+        'INSERT INTO kontingent_betaling (aftale_id, husstand, aar, beloeb, test)
+         VALUES (:a, :h, :aar, :b, :t)'
+    )->execute([
+        ':a' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':aar' => $aar,
+        ':b' => $beloeb, ':t' => (int)$aftale['test'],
+    ]);
+    $id = (int)$pdo->lastInsertId();
+
+    $svar = qp_kald('POST', '/subscriptions/' . (int)$aftale['qp_id'] . '/recurring', [
+        'amount' => $beloeb,
+        'order_id' => kontingent_ordre_betaling($id),
+        'auto_capture' => true,
+        'description' => 'Kontingent ' . $aar . ' — ' . $aftale['adresse'],
+    ], ['QuickPay-Callback-Url: ' . $base . '/kontingent-callback.php']);
+
+    if (!$svar['ok'] || empty($svar['data']['id'])) {
+        $pdo->prepare(
+            "UPDATE kontingent_betaling SET status = 'afvist', afgjort_at = NOW(), fejl = :f WHERE id = :id"
+        )->execute([':f' => mb_substr($svar['fejl'], 0, 255), ':id' => $id]);
+
+        kontingent_maaske_skriv_om_afvist($pdo, ['id' => $id, 'husstand' => $aftale['husstand'], 'aar' => $aar, 'aftale_id' => $aftale['id']]);
+
+        return false;
+    }
+
+    $pdo->prepare('UPDATE kontingent_betaling SET qp_id = :q WHERE id = :id')
+        ->execute([':q' => (int)$svar['data']['id'], ':id' => $id]);
+
+    // Svaret kan allerede være afgjort.
+    kontingent_opdater_betaling($pdo, $svar['data']);
+
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Mails
+// ---------------------------------------------------------------------------
+
+/** Kvittering til den, der tilmeldte kortet. Sendes kun én gang. */
+function kontingent_send_kvittering(PDO $pdo, int $betalingId): void
+{
+    $stmt = $pdo->prepare(
+        'SELECT b.*, a.navn, a.mail, a.adresse, a.kort FROM kontingent_betaling b
+           JOIN kontingent_aftale a ON a.id = b.aftale_id
+          WHERE b.id = :id AND b.kvittering_sendt = 0'
+    );
+    $stmt->execute([':id' => $betalingId]);
+    $b = $stmt->fetch();
+
+    if (!$b || $b['mail'] === '') {
+        return;
+    }
+
+    require_once __DIR__ . '/mail.php';
+
+    $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $hilsen = $b['navn'] !== '' ? 'Kære ' . $b['navn'] : 'Kære medlem';
+    $beloeb = kontingent_kr((int)$b['beloeb']);
+    $kort = $b['kort'] !== '' ? ' på ' . $b['kort'] : '';
+    $link = admin_base_url() . '/kontingent.php';
+    $emne = 'Kvittering: kontingent ' . $b['aar'] . ' — ' . $b['adresse'];
+
+    $tekst = $hilsen . "\n\n"
+        . 'Tak! Vi har trukket kontingentet for ' . $b['aar'] . ' for ' . $b['adresse']
+        . ': ' . $beloeb . $kort . ".\n\n"
+        . 'Ordrenummer: ' . kontingent_ordre_betaling((int)$b['id']) . "\n\n"
+        . "Du kan se dine betalinger og afmelde kortet her:\n" . $link . "\n\n"
+        . "Venlig hilsen\nBestyrelsen\nGrundejerforeningen Hesselbjerg Nord";
+
+    $html = mail_brev_html($emne, $hilsen, [
+        'Tak! Vi har trukket kontingentet for <b>' . $e((string)$b['aar']) . '</b> for <b>' . $e($b['adresse']) . '</b>.',
+        '<span style="display:block;background:#eef6ee;border:1px solid #b9dcbf;border-radius:10px;padding:14px 16px;">'
+            . '<b style="font-size:20px;">' . $e($beloeb) . '</b><br>'
+            . $e(ltrim($kort . ' · ordre ' . kontingent_ordre_betaling((int)$b['id']), ' ·')) . '</span>',
+    ], 'Se dine betalinger', $link, []);
+
+    $svar = mail_send([$b['mail']], $emne, $tekst, $html, ['logo' => MAIL_LOGO]);
+
+    if (($svar['ok'] ?? 0) > 0) {
+        $pdo->prepare('UPDATE kontingent_betaling SET kvittering_sendt = 1 WHERE id = :id')
+            ->execute([':id' => $betalingId]);
+    }
+}
+
+/** Efter sidste afviste forsøg: bed medlemmet om at skifte kort. */
+function kontingent_maaske_skriv_om_afvist(PDO $pdo, array $betaling): void
+{
+    $stmt = $pdo->prepare(
+        "SELECT COUNT(*) FROM kontingent_betaling WHERE aftale_id = :id AND aar = :a AND status = 'afvist'"
+    );
+    $stmt->execute([':id' => (int)$betaling['aftale_id'], ':a' => (int)$betaling['aar']]);
+
+    if ((int)$stmt->fetchColumn() < KONTINGENT_FORSOEG) {
+        return;
+    }
+
+    $stmt = $pdo->prepare('SELECT * FROM kontingent_aftale WHERE id = :id');
+    $stmt->execute([':id' => (int)$betaling['aftale_id']]);
+    $a = $stmt->fetch();
+
+    if (!$a || $a['mail'] === '') {
+        return;
+    }
+
+    require_once __DIR__ . '/mail.php';
+
+    $hilsen = $a['navn'] !== '' ? 'Kære ' . $a['navn'] : 'Kære medlem';
+    $link = admin_base_url() . '/kontingent.php';
+    $emne = 'Kontingentet for ' . $betaling['aar'] . ' kunne ikke trækkes';
+    $kort = $a['kort'] !== '' ? $a['kort'] : 'dit kort';
+
+    $tekst = $hilsen . "\n\n"
+        . 'Vi har forsøgt at trække kontingentet for ' . $betaling['aar'] . ' for ' . $a['adresse']
+        . ' på ' . $kort . ', men betalingen blev afvist ' . KONTINGENT_FORSOEG . " gange.\n\n"
+        . "Log ind og skift kort her, så trækker vi igen:\n" . $link . "\n\n"
+        . "Venlig hilsen\nBestyrelsen\nGrundejerforeningen Hesselbjerg Nord";
+
+    $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $html = mail_brev_html($emne, $hilsen, [
+        'Vi har forsøgt at trække kontingentet for <b>' . $e((string)$betaling['aar']) . '</b> for <b>'
+            . $e($a['adresse']) . '</b> på ' . $e($kort) . ', men betalingen blev afvist '
+            . KONTINGENT_FORSOEG . ' gange.',
+        'Log ind og skift kort, så trækker vi igen.',
+    ], 'Skift kort', $link, []);
+
+    mail_send([$a['mail']], $emne, $tekst, $html, ['logo' => MAIL_LOGO]);
+}
