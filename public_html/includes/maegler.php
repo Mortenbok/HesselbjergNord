@@ -6,7 +6,12 @@
  * personligt link, der virker i MAEGLER_TIMER timer. Linket logger ind på
  * maegler.php — en side med foreningens dokumenter, lavet til at sælge et
  * hus i området efter. Mægleren kommer IKKE ind i medlemsområdet: auth_check()
- * kender kun medlemmernes logins, og mæglerens session har sin egen nøgle.
+ * kender kun medlemmernes logins, og mægleren har sin egen cookie.
+ *
+ * Mæglerens login er en cookie for sig (MAEGLER_COOKIE) og ikke en
+ * PHP-session. En session ryddes af serveren efter ca. 24 minutter uden
+ * klik, og så ville mægleren stå uden adgang med et brugt link. Cookien
+ * udløber præcis, når adgangen gør, og holder også, hvis browseren lukkes.
  *
  * Linket er kort og pænt: https://hesselbjergnord.dk/maegler/K7M2-P9QX-4HTW-8RNC
  * (se maegler/index.php). Koden bruger samme tegn som foreningens andre
@@ -17,6 +22,8 @@
  *     gemmes.
  *   - Linket virker kun første gang, der klikkes på det. Derefter er
  *     mægleren logget ind i den browser, til adgangen udløber.
+ *   - Cookien er et nyt, tilfældigt tal (ikke linkets kode); kun dets
+ *     hash gemmes (session_hash). HttpOnly, SameSite=Lax og Secure på https.
  *   - Udløbet tjekkes mod databasens ur ved hver sidevisning og download,
  *     så en åben fane holder op med at virke efter 48 timer.
  *   - Et nyt link til samme mail lukker det gamle; bestyrelsen kan også
@@ -29,8 +36,27 @@ require_once __DIR__ . '/beboer.php';
 /** Hvor længe et link virker. */
 const MAEGLER_TIMER = 48;
 
-/** Sessionsnøglen. Adskilt fra medlemmernes user_id med vilje. */
-const MAEGLER_SESSION = 'maegler_id';
+/** Navnet på mæglerens cookie. Adskilt fra medlemmernes session med vilje. */
+const MAEGLER_COOKIE = 'hbn_maegler';
+
+/** Sætter (eller sletter, med $vaerdi = '') mæglerens cookie. */
+function maegler_cookie(string $vaerdi, int $udloeber): void
+{
+    if (headers_sent()) {
+        return;
+    }
+
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+
+    setcookie(MAEGLER_COOKIE, $vaerdi, [
+        'expires' => $vaerdi === '' ? time() - 3600 : $udloeber,
+        'path' => '/',
+        'secure' => $https,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
 
 /** Tegn i koden — de samme som adgangskoderne (includes/adgang.php). */
 const MAEGLER_TEGN = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -89,10 +115,9 @@ function maegler_aktiv(): ?array
         return $cache;
     }
 
-    auth_start_session();
-    $id = (int)($_SESSION[MAEGLER_SESSION] ?? 0);
+    $cookie = (string)($_COOKIE[MAEGLER_COOKIE] ?? '');
 
-    if ($id <= 0) {
+    if (!preg_match('/^[a-f0-9]{64}$/', $cookie)) {
         return $cache = null;
     }
 
@@ -104,13 +129,14 @@ function maegler_aktiv(): ?array
 
     $stmt = $pdo->prepare(
         'SELECT * FROM maegleradgang
-          WHERE id = :id AND lukket_at IS NULL AND udloeber_at > NOW() LIMIT 1'
+          WHERE session_hash = :h AND lukket_at IS NULL AND udloeber_at > NOW() LIMIT 1'
     );
-    $stmt->execute([':id' => $id]);
+    $stmt->execute([':h' => hash('sha256', $cookie)]);
     $row = $stmt->fetch();
 
     if (!$row) {
-        unset($_SESSION[MAEGLER_SESSION]);
+        // Udløbet, lukket eller erstattet af et nyt link: ryd cookien.
+        maegler_cookie('', 0);
 
         return $cache = null;
     }
@@ -156,30 +182,45 @@ function maegler_log_ind(PDO $pdo, string $token): string
     }
 
     // Linket brændes i samme UPDATE, som giver adgang — så kan to klik
-    // samtidig ikke begge komme igennem.
+    // samtidig ikke begge komme igennem. Cookiens hash gemmes samtidig.
+    $cookie = bin2hex(random_bytes(32));
     $braend = $pdo->prepare(
         'UPDATE maegleradgang
-            SET antal_brug = antal_brug + 1, sidst_brugt_at = NOW(), foerste_brug_at = NOW()
+            SET antal_brug = antal_brug + 1, sidst_brugt_at = NOW(), foerste_brug_at = NOW(),
+                session_hash = :s
           WHERE id = :id AND foerste_brug_at IS NULL AND lukket_at IS NULL AND udloeber_at > NOW()'
     );
-    $braend->execute([':id' => (int)$row['id']]);
+    $braend->execute([':s' => hash('sha256', $cookie), ':id' => (int)$row['id']]);
 
     if ($braend->rowCount() !== 1) {
         return 'brugt';
     }
 
-    auth_start_session();
-    session_regenerate_id(true);
-    $_SESSION[MAEGLER_SESSION] = (int)$row['id'];
+    // Udløbet regnes af databasen, så PHP's og MySQL's tidszoner ikke
+    // kan komme til at give cookien forkert levetid.
+    $udloeber = (int)$pdo->query(
+        'SELECT UNIX_TIMESTAMP(udloeber_at) FROM maegleradgang WHERE id = ' . (int)$row['id']
+    )->fetchColumn();
+
+    maegler_cookie($cookie, $udloeber);
 
     return 'ok';
 }
 
-/** Logger mægleren ud. Et medlemslogin i samme browser røres ikke. */
-function maegler_log_ud(): void
+/**
+ * Logger mægleren ud. Cookien slettes, og dens hash fjernes, så en kopi
+ * af cookien heller ikke virker. Et medlemslogin i samme browser røres ikke.
+ */
+function maegler_log_ud(PDO $pdo): void
 {
-    auth_start_session();
-    unset($_SESSION[MAEGLER_SESSION]);
+    $cookie = (string)($_COOKIE[MAEGLER_COOKIE] ?? '');
+
+    if (preg_match('/^[a-f0-9]{64}$/', $cookie)) {
+        $pdo->prepare('UPDATE maegleradgang SET session_hash = NULL WHERE session_hash = :h')
+            ->execute([':h' => hash('sha256', $cookie)]);
+    }
+
+    maegler_cookie('', 0);
 }
 
 /** Noterer en sidevisning, så bestyrelsen kan se, at linket bliver brugt. */
@@ -312,11 +353,12 @@ function maegler_mail_indhold(string $navn, string $ejendom, string $link, strin
         . "VIGTIGT: LINKET VIRKER KUN ÉN GANG\n"
         . "Det holder op med at virke, første gang du klikker på det. Åbn det "
         . "derfor på den computer eller telefon, hvor du vil læse materialet. "
-        . "Du er derefter logget ind i den browser til " . $til . ".\n\n"
+        . "Du er derefter logget ind i den browser til " . $til . " — også selvom "
+        . "du lukker den imellem.\n\n"
         . "Åbn dette link:\n" . $link . "\n\n"
-        . "Lukker du browseren, eller skal en kollega også se materialet, så "
-        . "skriv til os, så sender vi et nyt link. Linket er personligt, så send "
-        . "det ikke videre.\n\n"
+        . "Skal du bruge materialet på en anden computer, eller skal en kollega "
+        . "også se det, så skriv til os, så sender vi et nyt link. Linket er "
+        . "personligt, så send det ikke videre.\n\n"
         . "Du finder vedtægter, regnskaber, budgetter, referater og dagsordener "
         . "fra generalforsamlingerne, som du kan hente og give videre til køber.\n\n"
         . "Har du brug for mere tid eller andre oplysninger, så skriv til "
@@ -335,12 +377,12 @@ function maegler_mail_indhold(string $navn, string $ejendom, string $link, strin
             . '<b style="display:block;font-size:17px;margin-bottom:4px;">Linket virker kun én gang</b>'
             . 'Det holder op med at virke, første gang du klikker på det. Åbn det derfor på den '
             . 'computer eller telefon, hvor du vil læse materialet. Du er derefter logget ind i '
-            . 'den browser til <b>' . $e($til) . '</b>.</span>'],
+            . 'den browser til <b>' . $e($til) . '</b> — også selvom du lukker den imellem.</span>'],
         'Se foreningens materiale',
         $link,
         [
-            'Lukker du browseren, eller skal en kollega også se materialet, så skriv til os, '
-                . 'så sender vi et nyt link. Linket er personligt, så send det ikke videre.',
+            'Skal du bruge materialet på en anden computer, eller skal en kollega også se det, '
+                . 'så skriv til os, så sender vi et nyt link. Linket er personligt, så send det ikke videre.',
             'Du finder vedtægter, regnskaber, budgetter, referater og dagsordener fra '
                 . 'generalforsamlingerne, som du kan hente og give videre til køber.',
             'Har du brug for mere tid eller andre oplysninger, så skriv til '

@@ -35,7 +35,7 @@ if (isset($_GET['t'])) {
     // Fra maegler/index.php, når koden i linket ikke virker.
     $fejl = (string)$_GET['fejl'];
 } elseif (isset($_GET['ud'])) {
-    maegler_log_ud();
+    maegler_log_ud($pdo);
     $fejl = 'logget-ud';
 }
 

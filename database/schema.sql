@@ -260,8 +260,11 @@ CREATE TABLE IF NOT EXISTS maegleradgang (
   foerste_brug_at DATETIME NULL DEFAULT NULL,
   sidst_brugt_at DATETIME NULL DEFAULT NULL,
   antal_brug INT NOT NULL DEFAULT 0,
+  -- Hash af mæglerens login-cookie (sættes, når linket åbnes).
+  session_hash CHAR(64) NULL DEFAULT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uniq_maegler_token (token_hash),
+  UNIQUE KEY uniq_maegler_session (session_hash),
   KEY idx_maegler_mail (mail),
   KEY idx_maegler_udloeb (udloeber_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

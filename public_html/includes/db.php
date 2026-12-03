@@ -344,12 +344,24 @@ try {
             foerste_brug_at DATETIME NULL DEFAULT NULL,
             sidst_brugt_at DATETIME NULL DEFAULT NULL,
             antal_brug INT NOT NULL DEFAULT 0,
+            session_hash CHAR(64) NULL DEFAULT NULL,
             PRIMARY KEY (id),
             UNIQUE KEY uniq_maegler_token (token_hash),
+            UNIQUE KEY uniq_maegler_session (session_hash),
             KEY idx_maegler_mail (mail),
             KEY idx_maegler_udloeb (udloeber_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+
+    // Mæglerens login ligger i sin egen cookie; her gemmes dens hash.
+    // Tabellen kan være oprettet, før kolonnen kom til.
+    $mk = $pdo->query('SHOW COLUMNS FROM maegleradgang')->fetchAll(PDO::FETCH_COLUMN, 0);
+
+    if (!in_array('session_hash', $mk, true)) {
+        $pdo->exec('ALTER TABLE maegleradgang
+            ADD COLUMN session_hash CHAR(64) NULL DEFAULT NULL AFTER antal_brug,
+            ADD UNIQUE KEY uniq_maegler_session (session_hash)');
+    }
 
     // ejertjek — ejernavnene fra OIS, hentet én gang om måneden af
     // ejertjek.php. Én række pr. husstand; se includes/ejertjek.php.
