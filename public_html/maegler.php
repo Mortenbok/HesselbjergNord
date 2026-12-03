@@ -31,7 +31,7 @@ if (isset($_GET['t'])) {
     }
 
     $fejl = $svar;
-} elseif (in_array($_GET['fejl'] ?? '', ['udloebet', 'ukendt'], true)) {
+} elseif (in_array($_GET['fejl'] ?? '', ['udloebet', 'ukendt', 'brugt'], true)) {
     // Fra maegler/index.php, når koden i linket ikke virker.
     $fejl = (string)$_GET['fejl'];
 } elseif (isset($_GET['ud'])) {
@@ -153,9 +153,15 @@ if ($fejl !== '') {
           <p>Adgangen for ejendomsmæglere virker i <?php echo MAEGLER_TIMER; ?> timer,
             og dette link er udløbet eller lukket. Skriv til bestyrelsen, så
             sender vi et nyt.</p>
+        <?php elseif ($fejl === 'brugt'): ?>
+          <h2>Linket er allerede brugt</h2>
+          <p>Linket virker kun én gang, og det er åbnet før. Har du brug for at
+            se materialet igen — eller på en anden computer — så skriv til
+            bestyrelsen, så sender vi et nyt link.</p>
         <?php elseif ($fejl === 'logget-ud'): ?>
           <h2>Du er logget ud</h2>
-          <p>Du kan logge ind igen med linket fra mailen, så længe det er gyldigt.</p>
+          <p>Linket fra mailen virker kun én gang. Skal du se materialet igen,
+            så skriv til bestyrelsen, så sender vi et nyt link.</p>
         <?php else: ?>
           <h2>Ingen adgang</h2>
           <p>Siden kræver et personligt link fra foreningen. Er du

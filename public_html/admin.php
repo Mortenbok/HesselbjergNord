@@ -599,8 +599,9 @@ $maeglere = maegler_liste($pdo);
 
     <div class="panel" id="maegler">
       <h2 style="font-size:1.4rem;margin-bottom:8px;">Ejendomsmæglere</h2>
-      <p class="lead">Send et personligt link til en ejendomsmægler. Linket virker i
-        <?php echo MAEGLER_TIMER; ?> timer og giver kun adgang til
+      <p class="lead">Send et personligt link til en ejendomsmægler. Linket virker kun
+        første gang, der klikkes på det; derefter er mægleren logget ind i den browser
+        i op til <?php echo MAEGLER_TIMER; ?> timer fra afsendelsen. Det giver kun adgang til
         <a href="maegler.php">mæglersiden</a> med vedtægter, regnskaber, referater og
         dagsordener — ikke til medlemsområdet. Sendes et nyt link til samme mail,
         holder det gamle op med at virke.</p>
@@ -641,7 +642,7 @@ $maeglere = maegler_liste($pdo);
         <div class="tabel-rum">
           <table class="maeglere">
             <thead>
-              <tr><th>Mægler</th><th>Ejendom</th><th>Sendt</th><th>Status</th><th>Brugt</th><th></th></tr>
+              <tr><th>Mægler</th><th>Ejendom</th><th>Sendt</th><th>Status</th><th>Linket</th><th></th></tr>
             </thead>
             <tbody>
               <?php foreach ($maeglere as $m): ?>
@@ -667,9 +668,11 @@ $maeglere = maegler_liste($pdo);
                     <?php endif; ?>
                   </td>
                   <td>
-                    <?php if ((int)$m['antal_brug'] > 0): ?>
-                      <?php echo (int)$m['antal_brug']; ?> gang<?php echo (int)$m['antal_brug'] === 1 ? '' : 'e'; ?>
-                      <div class="smaat">sidst <?php echo $e(date('d-m-Y H.i', strtotime($m['sidst_brugt_at']))); ?></div>
+                    <?php if ($m['foerste_brug_at'] !== null): ?>
+                      åbnet <?php echo $e(date('d-m-Y H.i', strtotime($m['foerste_brug_at']))); ?>
+                      <?php if ($m['sidst_brugt_at'] !== null && $m['sidst_brugt_at'] !== $m['foerste_brug_at']): ?>
+                        <div class="smaat">sidst set <?php echo $e(date('d-m-Y H.i', strtotime($m['sidst_brugt_at']))); ?></div>
+                      <?php endif; ?>
                     <?php else: ?>
                       <span class="smaat">ikke åbnet</span>
                     <?php endif; ?>

@@ -15,6 +15,8 @@
  * Sikkerhed:
  *   - Koden er 16 tilfældige tegn ud af 32 = 80 bit. Kun en SHA-256-hash
  *     gemmes.
+ *   - Linket virker kun første gang, der klikkes på det. Derefter er
+ *     mægleren logget ind i den browser, til adgangen udløber.
  *   - Udløbet tjekkes mod databasens ur ved hver sidevisning og download,
  *     så en åben fane holder op med at virke efter 48 timer.
  *   - Et nyt link til samme mail lukker det gamle; bestyrelsen kan også
@@ -123,8 +125,12 @@ function maegler_eller_medlem(): bool
 }
 
 /**
- * Logger ind med koden fra linket. Returnerer 'ok', 'udloebet' (fandtes,
- * men er udløbet eller lukket) eller 'ukendt'.
+ * Logger ind med koden fra linket. Linket virker kun første gang, der
+ * klikkes på det; bagefter er mægleren logget ind i den browser, til
+ * adgangen udløber.
+ *
+ * Returnerer 'ok', 'brugt' (linket er åbnet før), 'udloebet' (udløbet
+ * eller lukket) eller 'ukendt'.
  */
 function maegler_log_ind(PDO $pdo, string $token): string
 {
@@ -149,16 +155,22 @@ function maegler_log_ind(PDO $pdo, string $token): string
         return 'udloebet';
     }
 
+    // Linket brændes i samme UPDATE, som giver adgang — så kan to klik
+    // samtidig ikke begge komme igennem.
+    $braend = $pdo->prepare(
+        'UPDATE maegleradgang
+            SET antal_brug = antal_brug + 1, sidst_brugt_at = NOW(), foerste_brug_at = NOW()
+          WHERE id = :id AND foerste_brug_at IS NULL AND lukket_at IS NULL AND udloeber_at > NOW()'
+    );
+    $braend->execute([':id' => (int)$row['id']]);
+
+    if ($braend->rowCount() !== 1) {
+        return 'brugt';
+    }
+
     auth_start_session();
     session_regenerate_id(true);
     $_SESSION[MAEGLER_SESSION] = (int)$row['id'];
-
-    $pdo->prepare(
-        'UPDATE maegleradgang
-            SET antal_brug = antal_brug + 1, sidst_brugt_at = NOW(),
-                foerste_brug_at = COALESCE(foerste_brug_at, NOW())
-          WHERE id = :id'
-    )->execute([':id' => (int)$row['id']]);
 
     return 'ok';
 }
@@ -297,9 +309,14 @@ function maegler_mail_indhold(string $navn, string $ejendom, string $link, strin
     $tekst = $hilsen . "\n\n"
         . 'Her er din personlige adgang til Grundejerforeningen Hesselbjerg Nords '
         . 'materiale for ejendomsmæglere' . $om . ".\n\n"
+        . "VIGTIGT: LINKET VIRKER KUN ÉN GANG\n"
+        . "Det holder op med at virke, første gang du klikker på det. Åbn det "
+        . "derfor på den computer eller telefon, hvor du vil læse materialet. "
+        . "Du er derefter logget ind i den browser til " . $til . ".\n\n"
         . "Åbn dette link:\n" . $link . "\n\n"
-        . 'Linket virker i ' . MAEGLER_TIMER . ' timer — til ' . $til . ". Det er "
-        . "personligt, så send det ikke videre.\n\n"
+        . "Lukker du browseren, eller skal en kollega også se materialet, så "
+        . "skriv til os, så sender vi et nyt link. Linket er personligt, så send "
+        . "det ikke videre.\n\n"
         . "Du finder vedtægter, regnskaber, budgetter, referater og dagsordener "
         . "fra generalforsamlingerne, som du kan hente og give videre til køber.\n\n"
         . "Har du brug for mere tid eller andre oplysninger, så skriv til "
@@ -310,12 +327,20 @@ function maegler_mail_indhold(string $navn, string $ejendom, string $link, strin
         $emne,
         $hilsen,
         ['Her er din personlige adgang til Grundejerforeningen Hesselbjerg Nords materiale for '
-            . 'ejendomsmæglere' . ($ejendom !== '' ? ' i forbindelse med salget af <b>' . $e($ejendom) . '</b>' : '') . '.'],
+            . 'ejendomsmæglere' . ($ejendom !== '' ? ' i forbindelse med salget af <b>' . $e($ejendom) . '</b>' : '') . '.',
+         // Advarslen står i en farvet boks lige over knappen, så den ikke
+         // kan overses.
+         '<span style="display:block;background:#fff4e0;border:1px solid #f0c27a;border-left:5px solid #e39a2d;'
+            . 'border-radius:10px;padding:14px 16px;color:#5a3d10;">'
+            . '<b style="display:block;font-size:17px;margin-bottom:4px;">Linket virker kun én gang</b>'
+            . 'Det holder op med at virke, første gang du klikker på det. Åbn det derfor på den '
+            . 'computer eller telefon, hvor du vil læse materialet. Du er derefter logget ind i '
+            . 'den browser til <b>' . $e($til) . '</b>.</span>'],
         'Se foreningens materiale',
         $link,
         [
-            'Linket virker i ' . MAEGLER_TIMER . ' timer — til <b>' . $e($til) . '</b>. '
-                . 'Det er personligt, så send det ikke videre.',
+            'Lukker du browseren, eller skal en kollega også se materialet, så skriv til os, '
+                . 'så sender vi et nyt link. Linket er personligt, så send det ikke videre.',
             'Du finder vedtægter, regnskaber, budgetter, referater og dagsordener fra '
                 . 'generalforsamlingerne, som du kan hente og give videre til køber.',
             'Har du brug for mere tid eller andre oplysninger, så skriv til '
