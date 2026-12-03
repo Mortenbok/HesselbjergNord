@@ -32,6 +32,17 @@ const KONTINGENT_FORSOEG = 3;
 /** Dage mellem to forsøg på et afvist kort. */
 const KONTINGENT_PAUSE_DAGE = 3;
 
+/**
+ * Første år, kontingentet trækkes på kort. Årene før er overgangsår: her
+ * regnes alle husstande som betalt på admin.php (kontingentet er opkrævet
+ * på den gamle måde), og gul/rød bruges først fra dette år.
+ */
+const KONTINGENT_FOERSTE_KORTAAR = 2027;
+
+/** Dage over betalingsfristen (trækdatoen), før en ubetalt husstand bliver gul og rød på admin.php. */
+const KONTINGENT_GUL_DAGE = 14;
+const KONTINGENT_ROED_DAGE = 21;
+
 /** Trækdatoen, hvis bestyrelsen ikke har valgt en (måned-dag). */
 const KONTINGENT_STANDARD_DATO = '03-01';
 

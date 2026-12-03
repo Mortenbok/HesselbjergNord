@@ -55,9 +55,65 @@ unset($h);
 
 // Kontingent: hvilke husstande har betalt i år — med kort eller via bank.
 $kAar = (int)date('Y');
-$kStmt = $pdo->prepare("SELECT DISTINCT husstand FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'");
+// $kBetaltHuse: husstand => betalingen ('metode', 'afgjort_at'). $kKortHuse:
+// husstande med et aktivt kort — de trækkes på trækdatoen.
+$kStmt = $pdo->prepare(
+    "SELECT husstand, metode, afgjort_at FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
+);
 $kStmt->execute([':aar' => $kAar]);
-$kBetaltHuse = array_fill_keys($kStmt->fetchAll(PDO::FETCH_COLUMN), true);
+$kBetaltHuse = [];
+
+foreach ($kStmt->fetchAll() as $r) {
+    $kBetaltHuse[$r['husstand']] = $r;
+}
+
+$kKortHuse = array_fill_keys(
+    $pdo->query("SELECT husstand FROM kontingent_aftale WHERE status = 'aktiv'")->fetchAll(PDO::FETCH_COLUMN),
+    true
+);
+
+// Betalingsfristen er årets trækdato. Så mange dage er der gået siden.
+$kFrist = kontingent_traekdag($pdo, $kAar);
+$kDageOver = (int)floor((strtotime(date('Y-m-d')) - strtotime($kFrist)) / 86400);
+
+/**
+ * Husstandens kontingentstatus for i år, til boksen ved siden af Ejer:
+ *   ok    grøn   betalt (i overgangsåret: alle)
+ *   kort  blå    kort tilmeldt, ikke trukket endnu, under 14 dage over fristen
+ *   nej   grå    ikke betalt, under 14 dage over fristen
+ *   gul          ikke betalt, 14–20 dage over fristen
+ *   roed         ikke betalt, 21 dage eller mere over fristen
+ */
+$kStatus = static function (array $h) use ($kBetaltHuse, $kKortHuse, $kAar, $kFrist, $kDageOver): array {
+    $b = $kBetaltHuse[$h['noegle']] ?? null;
+    $kort = isset($kKortHuse[$h['noegle']]);
+
+    if ($b !== null) {
+        return ['ok', 'Betalt', 'Kontingent ' . $kAar . ' betalt ' . ($b['metode'] === 'bank' ? 'via bank' : 'med kort')
+            . ($b['afgjort_at'] ? ' ' . date('d-m-Y', strtotime((string)$b['afgjort_at'])) : '')];
+    }
+
+    // Overgangsåret: alle regnes som betalt — kontingentet er opkrævet på
+    // den gamle måde. Gul og rød bruges først fra KONTINGENT_FOERSTE_KORTAAR.
+    if ($kAar < KONTINGENT_FOERSTE_KORTAAR) {
+        return ['ok', 'Betalt', $kAar . ' er overgangsår og regnes som betalt'
+            . ($kort ? '. Kort tilmeldt — første træk ' . KONTINGENT_FOERSTE_KORTAAR . '.' : '.')];
+    }
+
+    $frist = 'Betalingsfrist ' . date('d-m-Y', strtotime($kFrist));
+
+    if ($kDageOver >= KONTINGENT_ROED_DAGE) {
+        return ['roed', 'Ikke betalt', $frist . ' — ' . $kDageOver . ' dage over'];
+    }
+
+    if ($kDageOver >= KONTINGENT_GUL_DAGE) {
+        return ['gul', 'Ikke betalt', $frist . ' — ' . $kDageOver . ' dage over'];
+    }
+
+    return $kort
+        ? ['kort', 'Kort tilmeldt', 'Kortet trækkes ' . date('d-m-Y', strtotime($kFrist)) . ($kDageOver >= 0 ? ' (trækkes nu)' : '')]
+        : ['nej', 'Ikke betalt', $frist . ($kDageOver >= 0 ? ' — ' . $kDageOver . ' dage over' : '')];
+};
 
 /** Personer, der får koden ved en samlet udsendelse: har mail, intet login, aldrig fået en kode. */
 $tilUdsendelse = [];
@@ -89,7 +145,7 @@ $filtre = [
 $passer = static fn(array $h, string $f): bool => match ($f) {
     'ejer-forkert' => $h['ejertjek']['farve'] === 'nej',
     // Husstande med beboere, der ikke har betalt årets kontingent.
-    'kontingent' => $h['personer'] !== [] && !isset($kBetaltHuse[$h['noegle']]),
+    'kontingent' => $h['personer'] !== [] && $kStatus($h)[0] !== 'ok',
     default => admin_filter($h, $f),
 };
 
@@ -440,6 +496,18 @@ $kAfviste = $kStmt->fetchAll();
   /* Ejendomsmæglere — knappen i toppen glider ned til panellet. */
   html { scroll-behavior: smooth; }
   #maegler, #kontingent { scroll-margin-top: 16px; }
+  /* Kontingentboksen ved siden af Ejer (se $kStatus): grøn = betalt, blå =
+     kort tilmeldt, grå = ikke betalt endnu, gul = 14 dage over fristen,
+     rød = 21 dage over. */
+  .betalt {
+    display: inline-block; white-space: nowrap; font-size: 0.84rem; border-radius: 8px;
+    padding: 4px 12px; border: 1px solid rgba(255,255,255,0.28); cursor: default;
+  }
+  .betalt.ok { color: #dcffe4; background: rgba(60,170,95,0.4); border-color: rgba(140,230,170,0.75); }
+  .betalt.kort { color: #dcefff; background: rgba(70,150,225,0.35); border-color: rgba(150,200,255,0.7); }
+  .betalt.nej { color: rgba(255,255,255,0.75); background: rgba(255,255,255,0.08); }
+  .betalt.gul { color: #fff4d6; background: rgba(215,160,30,0.5); border-color: rgba(255,210,110,0.8); }
+  .betalt.roed { color: #ffe0e0; background: rgba(200,60,60,0.5); border-color: rgba(255,150,150,0.8); }
   .tal .tal-boks {
     padding: 10px 16px; background: rgba(255,255,255,0.06); color: #fff;
     border: 1px solid rgba(255,255,255,0.16); border-radius: 12px;
@@ -600,8 +668,9 @@ $kAfviste = $kStmt->fetchAll();
             <thead>
               <tr>
                 <th>Sommerhus</th>
-                <th>Beboere</th>
                 <th>Login</th>
+                <th>Beboere</th>
+                <th><?php echo $kAar; ?></th>
                 <th></th>
                 <th></th>
               </tr>
@@ -623,6 +692,27 @@ $kAfviste = $kStmt->fetchAll();
                   <?php if ($i === 0): ?>
                     <td class="hus" rowspan="<?php echo $span; ?>"><?php echo $e($h['adresse']); ?></td>
                   <?php endif; ?>
+
+                  <td class="login">
+                    <?php if ($p !== null): ?>
+                      <?php if ($p['login'] !== null): ?>
+                        <span class="maerke ja" title="<?php echo $e($p['login']['username']); ?>">login</span>
+                      <?php elseif (admin_person_mails($p) === []): ?>
+                        <span class="maerke stop" title="Koden kan ikke sendes, før personen har en brugbar mail.">ingen mail</span>
+                      <?php else: ?>
+                        <span class="maerke nej">ingen login</span>
+                      <?php endif; ?>
+                      <?php if ($p['sendt'] !== null): ?>
+                        <div class="smaat">kode sendt <?php echo $e(date('d-m-Y', strtotime($p['sendt']))); ?></div>
+                      <?php endif; ?>
+                    <?php endif; ?>
+                    <?php if ($i === $span - 1 && $h['andre_logins'] !== []): ?>
+                      <?php $n = count($h['andre_logins']); ?>
+                      <div class="smaat" title="<?php echo $e(implode(', ', array_column($h['andre_logins'], 'username'))); ?>">
+                        + <?php echo $n; ?> andet login<?php echo $n === 1 ? '' : 's'; ?> på adressen
+                      </div>
+                    <?php endif; ?>
+                  </td>
 
                   <td class="person-celle">
                     <?php if ($p === null): ?>
@@ -676,28 +766,13 @@ $kAfviste = $kStmt->fetchAll();
                     <?php endif; ?>
                   </td>
 
-                  <td class="login">
-                    <?php if ($p !== null): ?>
-                      <?php if ($p['login'] !== null): ?>
-                        <span class="maerke ja" title="<?php echo $e($p['login']['username']); ?>">login</span>
-                      <?php elseif (admin_person_mails($p) === []): ?>
-                        <span class="maerke stop" title="Koden kan ikke sendes, før personen har en brugbar mail.">ingen mail</span>
-                      <?php else: ?>
-                        <span class="maerke nej">ingen login</span>
-                      <?php endif; ?>
-                      <?php if ($p['sendt'] !== null): ?>
-                        <div class="smaat">kode sendt <?php echo $e(date('d-m-Y', strtotime($p['sendt']))); ?></div>
-                      <?php endif; ?>
-                    <?php endif; ?>
-                    <?php if ($i === $span - 1 && $h['andre_logins'] !== []): ?>
-                      <?php $n = count($h['andre_logins']); ?>
-                      <div class="smaat" title="<?php echo $e(implode(', ', array_column($h['andre_logins'], 'username'))); ?>">
-                        + <?php echo $n; ?> andet login<?php echo $n === 1 ? '' : 's'; ?> på adressen
-                      </div>
-                    <?php endif; ?>
-                  </td>
-
                   <?php if ($i === 0): ?>
+                    <td class="knap-celle" rowspan="<?php echo $span; ?>">
+                      <?php if ($h['personer'] !== []): ?>
+                        <?php [$kKlasse, $kTekst, $kTitel] = $kStatus($h); ?>
+                        <span class="betalt <?php echo $kKlasse; ?>" title="<?php echo $e($kTitel); ?>"><?php echo $e($kTekst); ?></span>
+                      <?php endif; ?>
+                    </td>
                     <td class="knap-celle" rowspan="<?php echo $span; ?>">
                       <?php if ($bfe !== ''): ?>
                         <a class="ejer <?php echo $e($h['ejertjek']['farve']); ?>" target="_blank" rel="noopener"
