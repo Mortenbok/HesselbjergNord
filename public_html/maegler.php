@@ -3,9 +3,9 @@
  * Mæglersiden — foreningens materiale til ejendomsmæglere.
  *
  * Mægleren kommer hertil med et personligt link fra admin.php
- * (maegler.php?t=…), der virker i 48 timer. Koden fjernes fra adressen med
- * det samme, så den ikke ligger i historikken eller sendes videre som
- * referer. Se includes/maegler.php.
+ * (hesselbjergnord.dk/maegler/K7M2-P9QX-4HTW-8RNC), der virker i 48 timer.
+ * maegler/index.php logger ind og sender videre hertil, så koden ikke
+ * bliver stående i adresselinjen. Se includes/maegler.php.
  *
  * Bestyrelsen kan se siden, som mæglerne ser den, når den er logget ind.
  */
@@ -31,6 +31,9 @@ if (isset($_GET['t'])) {
     }
 
     $fejl = $svar;
+} elseif (in_array($_GET['fejl'] ?? '', ['udloebet', 'ukendt'], true)) {
+    // Fra maegler/index.php, når koden i linket ikke virker.
+    $fejl = (string)$_GET['fejl'];
 } elseif (isset($_GET['ud'])) {
     maegler_log_ud();
     $fejl = 'logget-ud';

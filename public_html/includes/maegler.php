@@ -8,8 +8,13 @@
  * hus i området efter. Mægleren kommer IKKE ind i medlemsområdet: auth_check()
  * kender kun medlemmernes logins, og mæglerens session har sin egen nøgle.
  *
+ * Linket er kort og pænt: https://hesselbjergnord.dk/maegler/K7M2-P9QX-4HTW-8RNC
+ * (se maegler/index.php). Koden bruger samme tegn som foreningens andre
+ * koder — uden I, O, 0 og 1, der forveksles.
+ *
  * Sikkerhed:
- *   - Linkets kode er 32 tilfældige bytes. Kun en SHA-256-hash gemmes.
+ *   - Koden er 16 tilfældige tegn ud af 32 = 80 bit. Kun en SHA-256-hash
+ *     gemmes.
  *   - Udløbet tjekkes mod databasens ur ved hver sidevisning og download,
  *     så en åben fane holder op med at virke efter 48 timer.
  *   - Et nyt link til samme mail lukker det gamle; bestyrelsen kan også
@@ -24,6 +29,51 @@ const MAEGLER_TIMER = 48;
 
 /** Sessionsnøglen. Adskilt fra medlemmernes user_id med vilje. */
 const MAEGLER_SESSION = 'maegler_id';
+
+/** Tegn i koden — de samme som adgangskoderne (includes/adgang.php). */
+const MAEGLER_TEGN = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Antal tegn i koden. 32^16 = 2^80 — kan ikke gættes på 48 timer. */
+const MAEGLER_LAENGDE = 16;
+
+/** En ny, tilfældig kode. */
+function maegler_ny_kode(): string
+{
+    $kode = '';
+
+    for ($i = 0; $i < MAEGLER_LAENGDE; $i++) {
+        $kode .= MAEGLER_TEGN[random_int(0, strlen(MAEGLER_TEGN) - 1)];
+    }
+
+    return $kode;
+}
+
+/** Koden, som den står i linket: K7M2-P9QX-4HTW-8RNC. */
+function maegler_kode_paent(string $kode): string
+{
+    return implode('-', str_split($kode, 4));
+}
+
+/**
+ * Tager imod koden, som den måtte være skrevet — med eller uden
+ * bindestreger, små bogstaver. Tom streng, hvis den ikke kan være en kode.
+ */
+function maegler_rens_kode(string $input): string
+{
+    $kode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $input) ?? '');
+
+    if (strlen($kode) !== MAEGLER_LAENGDE || strspn($kode, MAEGLER_TEGN) !== MAEGLER_LAENGDE) {
+        return '';
+    }
+
+    return $kode;
+}
+
+/** Hele linket til en kode. */
+function maegler_link(string $base, string $kode): string
+{
+    return rtrim($base, '/') . '/maegler/' . maegler_kode_paent($kode);
+}
 
 /**
  * Mægleradgangen, den besøgende er logget ind med — eller null, hvis der
@@ -78,7 +128,9 @@ function maegler_eller_medlem(): bool
  */
 function maegler_log_ind(PDO $pdo, string $token): string
 {
-    if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+    $token = maegler_rens_kode($token);
+
+    if ($token === '') {
         return 'ukendt';
     }
 
@@ -142,7 +194,7 @@ function maegler_send(PDO $pdo, array $felter, string $base, array $afsender): a
         return ['ok' => false, 'fejl' => 'Skriv en gyldig mailadresse til mægleren.', 'udloeber' => ''];
     }
 
-    $token = bin2hex(random_bytes(32));
+    $token = maegler_ny_kode();
     $pdo->beginTransaction();
 
     try {
@@ -164,7 +216,7 @@ function maegler_send(PDO $pdo, array $felter, string $base, array $afsender): a
 
         $id = (int)$pdo->lastInsertId();
         $udloeber = (string)$pdo->query('SELECT udloeber_at FROM maegleradgang WHERE id = ' . $id)->fetchColumn();
-        $link = $base . '/maegler.php?t=' . $token;
+        $link = maegler_link($base, $token);
 
         if (!maegler_send_mail($mail, $navn, $ejendom, $link, $udloeber)) {
             $pdo->rollBack();
@@ -224,6 +276,15 @@ function maegler_tid(string $datetime): string
 /** Sender linket. Returnerer true, hvis mailen gik af. */
 function maegler_send_mail(string $mail, string $navn, string $ejendom, string $link, string $udloeber): bool
 {
+    [$emne, $tekst, $html] = maegler_mail_indhold($navn, $ejendom, $link, $udloeber);
+    $svar = mail_send([$mail], $emne, $tekst, $html, ['logo' => MAIL_LOGO]);
+
+    return ($svar['ok'] ?? 0) > 0;
+}
+
+/** Mailens emne, tekst og HTML — adskilt fra afsendelsen, så den kan ses først. */
+function maegler_mail_indhold(string $navn, string $ejendom, string $link, string $udloeber): array
+{
     require_once __DIR__ . '/mail.php';
 
     $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
@@ -263,7 +324,5 @@ function maegler_send_mail(string $mail, string $navn, string $ejendom, string $
         ]
     );
 
-    $svar = mail_send([$mail], $emne, $tekst, $html, ['logo' => MAIL_LOGO]);
-
-    return ($svar['ok'] ?? 0) > 0;
+    return [$emne, $tekst, $html];
 }

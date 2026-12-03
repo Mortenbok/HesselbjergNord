@@ -1,0 +1,13 @@
+# Mæglerlinks: /maegler/K7M2-P9QX-4HTW-8RNC sendes til index.php herinde,
+# der logger ind og sender videre til /maegler.php. Gælder kun denne mappe.
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^[A-Za-z0-9-]+/?$ index.php [L]
+</IfModule>
+
+# Uden mod_rewrite ender en ukendt adresse her alligevel — index.php læser
+# koden fra adressen selv.
+ErrorDocument 404 /maegler/index.php
