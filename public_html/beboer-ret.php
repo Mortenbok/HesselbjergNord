@@ -5,6 +5,10 @@
  * Felterne kommer fra BEBOER_FELTER i includes/beboer.php, så siden følger
  * automatisk med, hvis regnearket får en kolonne mere.
  *
+ * Under formularen står husstandens login og kontingent: årets status,
+ * kortet, alle betalinger — og her registrerer kassereren en betaling via
+ * bank. Se includes/kontingent.php.
+ *
  * INDEHOLDER PERSONOPLYSNINGER. Kræver login som bestyrelsesmedlem.
  */
 
@@ -14,6 +18,7 @@ require_once __DIR__ . '/includes/beboer.php';
 require_once __DIR__ . '/includes/bfe.php';
 require_once __DIR__ . '/includes/mail.php';
 require_once __DIR__ . '/includes/admin.php';
+require_once __DIR__ . '/includes/kontingent.php';
 
 auth_require('index.html');
 
@@ -74,6 +79,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare('DELETE FROM beboerkartotek WHERE id = :id')->execute([':id' => $id]);
         header('Location: admin.php?besked=' . rawurlencode('Rækken er slettet.'), true, 302);
         exit;
+    } elseif (str_starts_with((string)($_POST['handling'] ?? ''), 'kontingent-') && !$nyRaekke) {
+        // Kontingent for husstanden — ud fra den gemte adresse.
+        $hus = admin_hus($pdo, (string)$raekke['sommerhusadresse']);
+        $handling = (string)$_POST['handling'];
+        $tilbage = static function (string $tekst, bool $ok = true) use ($id): void {
+            header('Location: beboer-ret.php?id=' . $id . '&' . ($ok ? 'besked' : 'kfejl') . '=' . rawurlencode($tekst) . '#kontingent', true, 303);
+            exit;
+        };
+
+        if ($hus === null) {
+            $tilbage('Husstanden blev ikke fundet.', false);
+        }
+
+        if ($handling === 'kontingent-bank') {
+            $aar = (int)($_POST['k_aar'] ?? 0);
+            $raa = str_replace(',', '.', str_replace(['.', ' ', 'kr'], '', trim((string)($_POST['k_beloeb'] ?? ''))));
+
+            if ($aar < 2020 || $aar > (int)date('Y') + 1) {
+                $tilbage('Året ser forkert ud.', false);
+            }
+
+            if (!is_numeric($raa) || (float)$raa <= 0) {
+                $tilbage('Skriv det beløb, der er betalt, fx 1.250,00.', false);
+            }
+
+            $svar = kontingent_registrer_bank($pdo, $hus, $aar, (int)round((float)$raa * 100), (string)$user['display_name']);
+            $svar['ok']
+                ? $tilbage($hus['adresse'] . ' er registreret som betalt for ' . $aar . ' via bank.')
+                : $tilbage($svar['fejl'], false);
+        }
+
+        if ($handling === 'kontingent-bank-slet') {
+            // Kun betalinger på denne husstand.
+            $b = kontingent_slet_bank($pdo, (int)($_POST['betaling_id'] ?? 0), $hus['noegle']);
+            $b !== null
+                ? $tilbage('Bankbetalingen for ' . $b['aar'] . ' er fjernet.')
+                : $tilbage('Betalingen blev ikke fundet.', false);
+        }
+
+        if ($handling === 'kontingent-afmeld') {
+            $aftale = kontingent_aktiv_aftale($pdo, $hus['noegle']);
+            $aftale !== null && kontingent_luk_aftale($pdo, $aftale, 'afmeldt', (string)$user['display_name'] . ' (bestyrelsen)')
+                ? $tilbage('Kortet for ' . $hus['adresse'] . ' er afmeldt.')
+                : $tilbage('Kortet kunne ikke afmeldes. Prøv igen om lidt.', false);
+        }
+
+        $tilbage('Ukendt handling.', false);
     } elseif (($_POST['handling'] ?? '') === 'send-kode' && !$nyRaekke) {
         // Koden går til den person, der er åbnet — ud fra den gemte række,
         // ikke det, der måske står halvt rettet i formularen. Se
@@ -162,6 +214,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // det, der måske står halvt rettet i formularen.
 $hus = !$nyRaekke ? admin_hus($pdo, (string)$raekke['sommerhusadresse']) : null;
 $person = $hus !== null ? admin_hus_person($hus, $id) : null;
+
+// Husstandens kontingent: årets status, kortet og alle betalinger.
+$kFejl = (string)($_GET['kfejl'] ?? '');
+$kStatus = $hus !== null ? kontingent_status(kontingent_statusdata($pdo), $hus['noegle']) : null;
+$kAftale = $hus !== null ? kontingent_aktiv_aftale($pdo, $hus['noegle']) : null;
+$kBetalinger = $hus !== null ? kontingent_betalinger($pdo, $hus['noegle']) : [];
+$kBeloeb = kontingent_beloeb($pdo);
+$kStatusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Afvist'];
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -232,7 +292,54 @@ $person = $hus !== null ? admin_hus_person($hus, $id) : null;
   .gem-midt { align-items: flex-start; }
   h2 { font-size: 1.25rem; margin-bottom: 10px; }
   .tekst { font-size: 0.95rem; line-height: 1.55; color: rgba(255,255,255,0.88); margin-bottom: 14px; max-width: 68ch; }
-  @media (max-width: 620px) { .gitter { grid-template-columns: 1fr; } }
+  /* Kontingent */
+  #kontingent { scroll-margin-top: 16px; }
+  .k-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .k-top h2 { margin: 0 0 2px; }
+  .betalt {
+    display: inline-block; white-space: nowrap; font-size: 0.9rem; border-radius: 8px;
+    padding: 5px 14px; border: 1px solid rgba(255,255,255,0.28);
+  }
+  .betalt.ok { color: #dcffe4; background: rgba(60,170,95,0.4); border-color: rgba(140,230,170,0.75); }
+  .betalt.kort { color: #dcefff; background: rgba(70,150,225,0.35); border-color: rgba(150,200,255,0.7); }
+  .betalt.nej { color: rgba(255,255,255,0.75); background: rgba(255,255,255,0.08); }
+  .betalt.gul { color: #fff4d6; background: rgba(215,160,30,0.5); border-color: rgba(255,210,110,0.8); }
+  .betalt.roed { color: #ffe0e0; background: rgba(200,60,60,0.5); border-color: rgba(255,150,150,0.8); }
+  .k-kort {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+    padding: 14px 16px; border-radius: 12px; margin-bottom: 16px;
+    background: rgba(70,150,225,0.14); border: 1px solid rgba(150,200,255,0.4);
+  }
+  .k-kort.ingen { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.16); }
+  .k-kort small { display: block; color: rgba(255,255,255,0.68); margin-top: 3px; font-size: 0.85rem; }
+  table.k { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-bottom: 18px; }
+  table.k th, table.k td { text-align: left; padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,0.12); vertical-align: middle; }
+  table.k th { font-size: 0.72rem; letter-spacing: 1px; text-transform: uppercase; color: rgba(255,255,255,0.55); }
+  table.k td.r { text-align: right; }
+  .maerke { display: inline-block; padding: 1px 9px; border-radius: 20px; font-size: 0.76rem; border: 1px solid rgba(255,255,255,0.3); }
+  .maerke.betalt-m { background: rgba(80,190,120,0.3); border-color: rgba(140,230,170,0.6); }
+  .maerke.afventer { background: rgba(220,170,60,0.3); border-color: rgba(255,210,120,0.6); }
+  .maerke.afvist { background: rgba(200,60,60,0.32); border-color: rgba(255,150,150,0.65); }
+  .smaa { font-size: 0.82rem; color: rgba(255,255,255,0.6); }
+  button.lille {
+    font-size: 0.85rem; padding: 6px 13px; border-radius: 8px; cursor: pointer;
+    background: transparent; color: #cfe9ff; border: 1px solid rgba(255,255,255,0.3);
+  }
+  button.lille:hover { background: rgba(150,210,255,0.18); }
+  .k-bank {
+    display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: end;
+    padding: 14px 16px; border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14);
+  }
+  .k-bank .felt { gap: 5px; }
+  .k-bank input {
+    padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.26);
+    background: rgba(255,255,255,0.08); color: #fff; font: inherit; font-size: 16px; width: 100%;
+  }
+  @media (max-width: 620px) {
+    .gitter { grid-template-columns: 1fr; }
+    .k-bank { grid-template-columns: 1fr 1fr; }
+    .k-bank button { grid-column: 1 / -1; }
+  }
 </style>
 </head>
 <body>
@@ -381,6 +488,99 @@ $person = $hus !== null ? admin_hus_person($hus, $id) : null;
             har ingen brugbar mail. Skriv en mail ovenfor og gem, så kommer
             knappen frem.</p>
         <?php endif; ?>
+      </div>
+    <?php endif; ?>
+
+    <?php if ($hus !== null && $hus['personer'] !== []): ?>
+      <div class="panel" id="kontingent">
+        <?php [$kKlasse, $kTekst, $kTitel] = $kStatus; ?>
+        <div class="k-top">
+          <div>
+            <h2>Kontingent</h2>
+            <p class="smaa"><?php echo $e($hus['adresse']); ?> · gælder hele husstanden</p>
+          </div>
+          <span class="betalt <?php echo $kKlasse; ?>" title="<?php echo $e($kTitel); ?>"><?php
+            echo (int)date('Y'); ?>: <?php echo $e($kTekst); ?></span>
+        </div>
+        <p class="tekst"><?php echo $e($kTitel); ?></p>
+
+        <?php if ($kFejl !== ''): ?>
+          <div class="besked fejl"><?php echo $e($kFejl); ?></div>
+        <?php endif; ?>
+
+        <?php if ($kAftale !== null): ?>
+          <div class="k-kort">
+            <div>
+              <b><?php echo $e($kAftale['kort'] !== '' ? $kAftale['kort'] : 'Betalingskort'); ?></b>
+              <?php if ((int)$kAftale['test'] === 1): ?><span class="maerke afventer">testkort</span><?php endif; ?>
+              <small>Tilmeldt af <?php echo $e($kAftale['navn']); ?> <?php echo $e(date('d-m-Y', strtotime((string)$kAftale['aktiv_at']))); ?>
+                · trækkes automatisk hvert år, næste gang <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?></small>
+            </div>
+            <form method="post" data-bekraeft="Afmeld kortet for <?php echo $e($hus['adresse']); ?>? Så trækkes kontingentet ikke automatisk.">
+              <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+              <input type="hidden" name="id" value="<?php echo (int)$id; ?>">
+              <button type="submit" name="handling" value="kontingent-afmeld" class="lille">Afmeld kort</button>
+            </form>
+          </div>
+        <?php else: ?>
+          <div class="k-kort ingen">
+            <div>Intet kort tilmeldt.
+              <small>Et medlem på adressen kan tilmelde kort under Kontingent, når de er logget ind.</small></div>
+          </div>
+        <?php endif; ?>
+
+        <?php if ($kBetalinger): ?>
+          <table class="k">
+            <thead><tr><th>År</th><th>Beløb</th><th>Betalt</th><th>Status</th><th>Dato</th><th></th></tr></thead>
+            <tbody>
+              <?php foreach ($kBetalinger as $b): ?>
+                <tr>
+                  <td><b><?php echo (int)$b['aar']; ?></b></td>
+                  <td><?php echo $e(kontingent_kr((int)$b['beloeb'])); ?></td>
+                  <td><?php echo $b['metode'] === 'bank' ? 'via bank' : 'med kort'; ?>
+                    <?php if ($b['metode'] === 'bank' && $b['registreret_af'] !== ''): ?>
+                      <div class="smaa">registreret af <?php echo $e($b['registreret_af']); ?></div>
+                    <?php elseif ($b['status'] === 'afvist' && $b['fejl'] !== ''): ?>
+                      <div class="smaa"><?php echo $e($b['fejl']); ?></div>
+                    <?php endif; ?>
+                  </td>
+                  <td><span class="maerke <?php echo $b['status'] === 'betalt' ? 'betalt-m' : $e($b['status']); ?>"><?php
+                    echo $e($kStatusTekst[$b['status']] ?? $b['status']); ?></span></td>
+                  <td><?php echo $e(date('d-m-Y', strtotime((string)($b['afgjort_at'] ?? $b['created_at'])))); ?></td>
+                  <td class="r">
+                    <?php if ($b['metode'] === 'bank'): ?>
+                      <form method="post" data-bekraeft="Fjern bankbetalingen for <?php echo (int)$b['aar']; ?>? Så kan et tilmeldt kort blive trukket for året.">
+                        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                        <input type="hidden" name="id" value="<?php echo (int)$id; ?>">
+                        <input type="hidden" name="betaling_id" value="<?php echo (int)$b['id']; ?>">
+                        <button type="submit" name="handling" value="kontingent-bank-slet" class="lille">Fortryd</button>
+                      </form>
+                    <?php endif; ?>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php else: ?>
+          <p class="tekst smaa">Ingen betalinger registreret endnu.</p>
+        <?php endif; ?>
+
+        <form method="post" class="k-bank">
+          <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+          <input type="hidden" name="id" value="<?php echo (int)$id; ?>">
+          <div class="felt">
+            <label for="k_aar">År</label>
+            <input id="k_aar" name="k_aar" type="number" required min="2020" max="<?php echo (int)date('Y') + 1; ?>" value="<?php echo (int)date('Y'); ?>">
+          </div>
+          <div class="felt">
+            <label for="k_beloeb">Betalt via bank (kr.)</label>
+            <input id="k_beloeb" name="k_beloeb" type="text" inputmode="decimal" required placeholder="fx 1.250,00"
+                   value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>">
+          </div>
+          <button type="submit" name="handling" value="kontingent-bank" class="gem">Registrér som betalt</button>
+        </form>
+        <p class="hjaelp" style="margin-top:8px;">Har husstanden betalt ved bankoverførsel, så registrér det her.
+          Så tæller året som betalt, og et tilmeldt kort bliver ikke trukket for det år.</p>
       </div>
     <?php endif; ?>
   </div>

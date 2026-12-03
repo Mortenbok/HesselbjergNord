@@ -161,6 +161,92 @@ function kontingent_betalt(PDO $pdo, string $husstand, int $aar): bool
 }
 
 // ---------------------------------------------------------------------------
+// Årets status pr. husstand (boksen på admin.php og på Ret-siden)
+// ---------------------------------------------------------------------------
+
+/**
+ * Det, der skal til for at regne status for alle husstande: hvem har
+ * betalt i år, hvem har et aktivt kort, fristen og dage siden fristen.
+ * Hentes én gang pr. forespørgsel.
+ */
+function kontingent_statusdata(PDO $pdo): array
+{
+    static $cache = null;
+
+    if ($cache !== null) {
+        return $cache;
+    }
+
+    $aar = (int)date('Y');
+    $stmt = $pdo->prepare(
+        "SELECT husstand, metode, afgjort_at FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
+    );
+    $stmt->execute([':aar' => $aar]);
+    $betalt = [];
+
+    foreach ($stmt->fetchAll() as $r) {
+        $betalt[$r['husstand']] = $r;
+    }
+
+    $frist = kontingent_traekdag($pdo, $aar);
+
+    return $cache = [
+        'aar' => $aar,
+        'betalt' => $betalt,
+        'kort' => array_fill_keys(
+            $pdo->query("SELECT husstand FROM kontingent_aftale WHERE status = 'aktiv'")->fetchAll(PDO::FETCH_COLUMN),
+            true
+        ),
+        'frist' => $frist,
+        'dage_over' => (int)floor((strtotime(date('Y-m-d')) - strtotime($frist)) / 86400),
+    ];
+}
+
+/**
+ * Husstandens kontingentstatus for i år som [klasse, tekst, forklaring]:
+ *   ok    grøn   betalt (i overgangsår: alle)
+ *   kort  blå    kort tilmeldt, ikke trukket endnu, under 14 dage over fristen
+ *   nej   grå    ikke betalt, under 14 dage over fristen
+ *   gul          ikke betalt, 14–20 dage over fristen
+ *   roed         ikke betalt, 21 dage eller mere over fristen
+ *
+ * Betalingsfristen er årets trækdato. $data kommer fra kontingent_statusdata().
+ */
+function kontingent_status(array $data, string $husstand): array
+{
+    $aar = $data['aar'];
+    $b = $data['betalt'][$husstand] ?? null;
+    $kort = isset($data['kort'][$husstand]);
+    $over = $data['dage_over'];
+
+    if ($b !== null) {
+        return ['ok', 'Betalt', 'Kontingent ' . $aar . ' betalt ' . ($b['metode'] === 'bank' ? 'via bank' : 'med kort')
+            . ($b['afgjort_at'] ? ' ' . date('d-m-Y', strtotime((string)$b['afgjort_at'])) : '')];
+    }
+
+    // Overgangsår: alle regnes som betalt — kontingentet er opkrævet på
+    // den gamle måde. Gul og rød bruges først fra KONTINGENT_FOERSTE_KORTAAR.
+    if ($aar < KONTINGENT_FOERSTE_KORTAAR) {
+        return ['ok', 'Betalt', $aar . ' er overgangsår og regnes som betalt'
+            . ($kort ? '. Kort tilmeldt — første træk ' . KONTINGENT_FOERSTE_KORTAAR . '.' : '.')];
+    }
+
+    $frist = 'Betalingsfrist ' . date('d-m-Y', strtotime($data['frist']));
+
+    if ($over >= KONTINGENT_ROED_DAGE) {
+        return ['roed', 'Ikke betalt', $frist . ' — ' . $over . ' dage over'];
+    }
+
+    if ($over >= KONTINGENT_GUL_DAGE) {
+        return ['gul', 'Ikke betalt', $frist . ' — ' . $over . ' dage over'];
+    }
+
+    return $kort
+        ? ['kort', 'Kort tilmeldt', 'Kortet trækkes ' . date('d-m-Y', strtotime($data['frist'])) . ($over >= 0 ? ' (trækkes nu)' : '')]
+        : ['nej', 'Ikke betalt', $frist . ($over >= 0 ? ' — ' . $over . ' dage over' : '')];
+}
+
+// ---------------------------------------------------------------------------
 // Tilmelding
 // ---------------------------------------------------------------------------
 
@@ -563,14 +649,17 @@ function kontingent_registrer_bank(PDO $pdo, array $hus, int $aar, int $beloeb, 
     return ['ok' => true, 'fejl' => ''];
 }
 
-/** Fjerner en bankbetaling, der er registreret ved en fejl. Kortbetalinger røres aldrig. */
-function kontingent_slet_bank(PDO $pdo, int $id): ?array
+/**
+ * Fjerner en bankbetaling, der er registreret ved en fejl. Kortbetalinger
+ * røres aldrig. Med $husstand kun, hvis betalingen hører til den husstand.
+ */
+function kontingent_slet_bank(PDO $pdo, int $id, ?string $husstand = null): ?array
 {
     $stmt = $pdo->prepare("SELECT * FROM kontingent_betaling WHERE id = :id AND metode = 'bank'");
     $stmt->execute([':id' => $id]);
     $b = $stmt->fetch();
 
-    if (!$b) {
+    if (!$b || ($husstand !== null && $b['husstand'] !== $husstand)) {
         return null;
     }
 

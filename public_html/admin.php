@@ -53,67 +53,13 @@ foreach ($huse as $noegle => &$h) {
 }
 unset($h);
 
-// Kontingent: hvilke husstande har betalt i år — med kort eller via bank.
-$kAar = (int)date('Y');
-// $kBetaltHuse: husstand => betalingen ('metode', 'afgjort_at'). $kKortHuse:
-// husstande med et aktivt kort — de trækkes på trækdatoen.
-$kStmt = $pdo->prepare(
-    "SELECT husstand, metode, afgjort_at FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
-);
-$kStmt->execute([':aar' => $kAar]);
-$kBetaltHuse = [];
-
-foreach ($kStmt->fetchAll() as $r) {
-    $kBetaltHuse[$r['husstand']] = $r;
-}
-
-$kKortHuse = array_fill_keys(
-    $pdo->query("SELECT husstand FROM kontingent_aftale WHERE status = 'aktiv'")->fetchAll(PDO::FETCH_COLUMN),
-    true
-);
-
-// Betalingsfristen er årets trækdato. Så mange dage er der gået siden.
-$kFrist = kontingent_traekdag($pdo, $kAar);
-$kDageOver = (int)floor((strtotime(date('Y-m-d')) - strtotime($kFrist)) / 86400);
-
-/**
- * Husstandens kontingentstatus for i år, til boksen ved siden af Ejer:
- *   ok    grøn   betalt (i overgangsåret: alle)
- *   kort  blå    kort tilmeldt, ikke trukket endnu, under 14 dage over fristen
- *   nej   grå    ikke betalt, under 14 dage over fristen
- *   gul          ikke betalt, 14–20 dage over fristen
- *   roed         ikke betalt, 21 dage eller mere over fristen
- */
-$kStatus = static function (array $h) use ($kBetaltHuse, $kKortHuse, $kAar, $kFrist, $kDageOver): array {
-    $b = $kBetaltHuse[$h['noegle']] ?? null;
-    $kort = isset($kKortHuse[$h['noegle']]);
-
-    if ($b !== null) {
-        return ['ok', 'Betalt', 'Kontingent ' . $kAar . ' betalt ' . ($b['metode'] === 'bank' ? 'via bank' : 'med kort')
-            . ($b['afgjort_at'] ? ' ' . date('d-m-Y', strtotime((string)$b['afgjort_at'])) : '')];
-    }
-
-    // Overgangsåret: alle regnes som betalt — kontingentet er opkrævet på
-    // den gamle måde. Gul og rød bruges først fra KONTINGENT_FOERSTE_KORTAAR.
-    if ($kAar < KONTINGENT_FOERSTE_KORTAAR) {
-        return ['ok', 'Betalt', $kAar . ' er overgangsår og regnes som betalt'
-            . ($kort ? '. Kort tilmeldt — første træk ' . KONTINGENT_FOERSTE_KORTAAR . '.' : '.')];
-    }
-
-    $frist = 'Betalingsfrist ' . date('d-m-Y', strtotime($kFrist));
-
-    if ($kDageOver >= KONTINGENT_ROED_DAGE) {
-        return ['roed', 'Ikke betalt', $frist . ' — ' . $kDageOver . ' dage over'];
-    }
-
-    if ($kDageOver >= KONTINGENT_GUL_DAGE) {
-        return ['gul', 'Ikke betalt', $frist . ' — ' . $kDageOver . ' dage over'];
-    }
-
-    return $kort
-        ? ['kort', 'Kort tilmeldt', 'Kortet trækkes ' . date('d-m-Y', strtotime($kFrist)) . ($kDageOver >= 0 ? ' (trækkes nu)' : '')]
-        : ['nej', 'Ikke betalt', $frist . ($kDageOver >= 0 ? ' — ' . $kDageOver . ' dage over' : '')];
-};
+// Kontingent: årets status for alle husstande (betalt, kort, frist) — samme
+// regler som på Ret-siden. Se kontingent_status() i includes/kontingent.php.
+$kData = kontingent_statusdata($pdo);
+$kAar = $kData['aar'];
+$kBetaltHuse = $kData['betalt'];
+$kKortHuse = $kData['kort'];
+$kStatus = static fn(array $h): array => kontingent_status($kData, $h['noegle']);
 
 /** Personer, der får koden ved en samlet udsendelse: har mail, intet login, aldrig fået en kode. */
 $tilUdsendelse = [];
@@ -258,49 +204,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'september', 'oktober', 'november', 'december'][$maaned] . '.', '', '', 'kontingent');
     }
 
-    // Kassereren registrerer en betaling via bank.
-    if ($handling === 'kontingent-bank') {
-        $hus = admin_hus($pdo, (string)($_POST['k_adresse'] ?? ''));
-        $aar = (int)($_POST['k_aar'] ?? 0);
-        $raa = str_replace(',', '.', str_replace(['.', ' ', 'kr'], '', trim((string)($_POST['k_bank_beloeb'] ?? ''))));
-
-        if ($hus === null || $hus['personer'] === []) {
-            $tilbage('', 'Adressen blev ikke fundet blandt husstandene. Vælg den fra listen.', '', 'kontingent');
-        }
-
-        if ($aar < 2020 || $aar > (int)date('Y') + 1) {
-            $tilbage('', 'Året ser forkert ud.', '', 'kontingent');
-        }
-
-        if (!is_numeric($raa) || (float)$raa <= 0) {
-            $tilbage('', 'Skriv det beløb, der er betalt, fx 1.250,00.', '', 'kontingent');
-        }
-
-        $svar = kontingent_registrer_bank($pdo, $hus, $aar, (int)round((float)$raa * 100), (string)$user['display_name']);
-        $svar['ok']
-            ? $tilbage($hus['adresse'] . ' er registreret som betalt for ' . $aar . ' via bank.', '', '', 'kontingent')
-            : $tilbage('', $svar['fejl'], '', 'kontingent');
-    }
-
-    if ($handling === 'kontingent-bank-slet') {
-        $b = kontingent_slet_bank($pdo, (int)($_POST['betaling_id'] ?? 0));
-        $b
-            ? $tilbage('Bankbetalingen for ' . $b['adresse'] . ' (' . $b['aar'] . ') er fjernet.', '', '', 'kontingent')
-            : $tilbage('', 'Betalingen blev ikke fundet.', '', 'kontingent');
-    }
-
-    if ($handling === 'kontingent-afmeld') {
-        $stmt = $pdo->prepare("SELECT * FROM kontingent_aftale WHERE id = :id AND status = 'aktiv'");
-        $stmt->execute([':id' => (int)($_POST['aftale_id'] ?? 0)]);
-        $aftale = $stmt->fetch();
-
-        if ($aftale && kontingent_luk_aftale($pdo, $aftale, 'afmeldt', (string)$user['display_name'] . ' (bestyrelsen)')) {
-            $tilbage('Kortet for ' . $aftale['adresse'] . ' er afmeldt.', '', '', 'kontingent');
-        }
-
-        $tilbage('', 'Kortet kunne ikke afmeldes. Prøv igen om lidt.', '', 'kontingent');
-    }
-
     if ($handling === 'maegler-send') {
         $svar = maegler_send($pdo, [
             'mail' => $_POST['maegler_mail'] ?? '',
@@ -334,20 +237,31 @@ $fejl = (string)($_GET['fejl'] ?? '');
 $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
 $naesteUdsoegte = min(count($tilUdsoegte), ADMIN_SEND_AD_GANGEN);
 $erUdsoegt = $soeg !== '' || $vis !== '';
-$maeglere = maegler_liste($pdo);
+$maeglere = maegler_liste($pdo, 30);
+$maeglereAktive = array_values(array_filter($maeglere, static fn($m) => (int)$m['aktiv'] === 1));
+$maeglereTidligere = array_values(array_filter($maeglere, static fn($m) => (int)$m['aktiv'] !== 1));
+
+// Hovedoverblikket øverst til højre.
+$ov = ['husstande' => count($huse), 'personer' => 0, 'med_login' => 0, 'beboede' => 0];
+
+foreach ($huse as $h) {
+    $ov['beboede'] += $h['personer'] !== [] ? 1 : 0;
+
+    foreach ($h['personer'] as $p) {
+        $ov['personer']++;
+        $ov['med_login'] += $p['login'] !== null ? 1 : 0;
+    }
+}
+
+$ov['login_pct'] = $ov['personer'] > 0 ? (int)round(100 * $ov['med_login'] / $ov['personer']) : 0;
+// Andel af husstandene med beboere, der står som betalt (samme regler som boksen ved Ejer).
+$ov['betalt_pct'] = $ov['beboede'] > 0
+    ? (int)floor(100 * ($ov['beboede'] - $antal['kontingent']) / $ov['beboede'])
+    : 0;
 
 // Kontingent: tal og lister til panelet. ($kAar og $kBetaltHuse er sat øverst.)
 $kBeloeb = kontingent_beloeb($pdo);
 $kDato = kontingent_traekdato($pdo);
-$kStmt = $pdo->prepare(
-    "SELECT a.*, (SELECT b.status FROM kontingent_betaling b
-                   WHERE b.husstand = a.husstand AND b.aar = :aar
-                   ORDER BY FIELD(b.status, 'betalt', 'afventer', 'afvist'), b.id DESC LIMIT 1) AS aarets_status
-       FROM kontingent_aftale a WHERE a.status = 'aktiv' ORDER BY a.adresse"
-);
-$kStmt->execute([':aar' => $kAar]);
-$kAftaler = $kStmt->fetchAll();
-usort($kAftaler, static fn($a, $b) => strnatcasecmp($a['adresse'], $b['adresse']));
 $kStmt = $pdo->prepare(
     "SELECT COUNT(*) AS antal, COALESCE(SUM(beloeb), 0) AS sum, COALESCE(SUM(metode = 'bank'), 0) AS bank
        FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
@@ -355,16 +269,10 @@ $kStmt = $pdo->prepare(
 $kStmt->execute([':aar' => $kAar]);
 $kBetalt = $kStmt->fetch();
 $kOversigt = [
-    'aftaler' => count($kAftaler), 'betalt' => (int)$kBetalt['antal'],
+    'aftaler' => count($kKortHuse), 'betalt' => (int)$kBetalt['antal'],
     'sum' => (int)$kBetalt['sum'], 'bank' => (int)$kBetalt['bank'],
     'mangler' => $antal['kontingent'],
 ];
-$kStmt = $pdo->prepare(
-    "SELECT * FROM kontingent_betaling WHERE metode = 'bank' AND aar >= :aar - 1 ORDER BY aar DESC, adresse"
-);
-$kStmt->execute([':aar' => $kAar]);
-$kBank = $kStmt->fetchAll();
-usort($kBank, static fn($a, $b) => [$b['aar'], 0] <=> [$a['aar'], 0] ?: strnatcasecmp($a['adresse'], $b['adresse']));
 $kStmt = $pdo->prepare(
     "SELECT a.adresse, a.navn, a.mail, a.kort, COUNT(*) AS forsoeg,
             SUBSTRING_INDEX(GROUP_CONCAT(b.fejl ORDER BY b.id DESC SEPARATOR '\n'), '\n', 1) AS fejl
@@ -408,7 +316,7 @@ $kAfviste = $kStmt->fetchAll();
   .nav-user { font-size: 0.9rem; color: rgba(255,255,255,0.85); }
   .login-btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.4); }
 
-  .container { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 24px 20px 80px; }
+  .container { position: relative; z-index: 1; max-width: 1440px; margin: 0 auto; padding: 24px 20px 80px; }
   .panel {
     background: rgba(10, 20, 25, 0.55); border: 1px solid rgba(255,255,255,0.18);
     border-radius: 18px; padding: 24px; margin-bottom: 20px; backdrop-filter: blur(4px);
@@ -431,7 +339,7 @@ $kAfviste = $kStmt->fetchAll();
   .tal b { display: block; font-size: 1.3rem; }
   .tal span { font-size: 0.8rem; color: rgba(255,255,255,0.6); }
   .linje { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  form.soeg { display: flex; gap: 10px; flex: 1 1 420px; }
+  form.soeg { display: flex; gap: 10px; flex-wrap: wrap; }
   input[type="search"] {
     flex: 1 1 260px; padding: 11px 14px; border-radius: 10px;
     border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.08);
@@ -493,6 +401,80 @@ $kAfviste = $kStmt->fetchAll();
   a.ejer.nej:hover { background: rgba(200,60,60,0.65); }
 
 
+  /* ---------- Toppen: Ejendomsmæglere | Admin | Overblik ---------- */
+  .top-raekke {
+    display: grid; gap: 20px; margin-bottom: 20px; align-items: start;
+    grid-template-columns: minmax(270px, 0.95fr) minmax(340px, 1.25fr) minmax(300px, 1fr);
+    grid-template-areas: "maegler admin overblik";
+  }
+  .top-raekke .panel { margin-bottom: 0; height: 100%; }
+  .maegler-boks { grid-area: maegler; }
+  .admin-boks { grid-area: admin; }
+  .overblik { grid-area: overblik; }
+  .boks h2 { font-size: 1.25rem; margin-bottom: 6px; }
+  .boks h3 { font-size: 0.78rem; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255,255,255,0.6); }
+  .boks-lead { font-size: 0.88rem; line-height: 1.5; color: rgba(255,255,255,0.75); margin-bottom: 14px; }
+  .admin-boks .lead { font-size: 0.95rem; }
+  .admin-boks .lead + .lead { margin-top: 8px; }
+  .handlinger { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+  /* Mæglerformularen: felterne stablet */
+  form.stak { display: flex; flex-direction: column; gap: 4px; }
+  form.stak label { font-size: 0.78rem; color: rgba(255,255,255,0.65); margin-top: 6px; }
+  form.stak input {
+    width: 100%; padding: 9px 12px; border-radius: 10px; font: inherit; font-size: 0.95rem;
+    border: 1px solid rgba(255,255,255,0.26); background: rgba(255,255,255,0.08); color: #fff;
+  }
+  .to-felter { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button.fuld { width: 100%; margin-top: 12px; }
+  .liste-top { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 0 8px; }
+  .lille-link { font-size: 0.82rem; color: #cfe9ff; text-decoration: none; }
+  .lille-link:hover { text-decoration: underline; }
+  .tom { font-size: 0.86rem; color: rgba(255,255,255,0.55); }
+  ul.kort-liste { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  ul.kort-liste li {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; font-size: 0.9rem;
+    background: rgba(80,190,120,0.12); border: 1px solid rgba(140,230,170,0.35);
+  }
+  ul.kort-liste li.slukket { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.7); }
+  ul.kort-liste small { display: block; font-size: 0.78rem; color: rgba(255,255,255,0.62); margin-top: 2px; }
+  ul.kort-liste .graa { color: rgba(255,255,255,0.6); }
+  details.tidligere { margin-top: 12px; }
+  details.tidligere summary { cursor: pointer; font-size: 0.84rem; color: rgba(255,255,255,0.7); margin-bottom: 8px; }
+
+  /* Overblik */
+  .ov-gitter { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  a.ov {
+    display: flex; flex-direction: column; gap: 1px; text-decoration: none; color: #fff;
+    padding: 12px 14px; border-radius: 14px; position: relative; overflow: hidden;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+    transition: background 0.15s, border-color 0.15s;
+  }
+  a.ov:hover { background: rgba(150,210,255,0.16); border-color: rgba(150,210,255,0.45); }
+  .ov-tal { font-size: 1.55rem; font-weight: 700; line-height: 1.15; }
+  .ov-navn { font-size: 0.86rem; font-weight: 600; }
+  .ov-under { font-size: 0.74rem; color: rgba(255,255,255,0.6); line-height: 1.35; margin-top: 2px; }
+  a.ov.god { border-color: rgba(140,230,170,0.45); }
+  a.ov.god .ov-tal { color: #a8efbf; }
+  a.ov.advar { border-color: rgba(255,210,110,0.55); }
+  a.ov.advar .ov-tal { color: #ffd98a; }
+  a.ov.daarlig { border-color: rgba(255,150,150,0.6); }
+  a.ov.daarlig .ov-tal { color: #ffaaaa; }
+  .maaler { display: block; height: 5px; border-radius: 4px; background: rgba(255,255,255,0.12); margin-top: 8px; overflow: hidden; }
+  .maaler span { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4ea7e8, #6fd39a); }
+
+  /* Smallere skærme: Admin øverst i fuld bredde, mæglere og overblik under. */
+  @media (max-width: 1180px) {
+    .top-raekke {
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas: "admin admin" "maegler overblik";
+    }
+  }
+  @media (max-width: 760px) {
+    .top-raekke { grid-template-columns: 1fr; grid-template-areas: "admin" "overblik" "maegler"; }
+  }
+
   /* Ejendomsmæglere — knappen i toppen glider ned til panellet. */
   html { scroll-behavior: smooth; }
   #maegler, #kontingent { scroll-margin-top: 16px; }
@@ -515,9 +497,6 @@ $kAfviste = $kStmt->fetchAll();
   .tal .tal-boks b { display: block; font-size: 1.3rem; }
   .tal .tal-boks span { font-size: 0.8rem; color: rgba(255,255,255,0.6); }
   .advarsel code { background: rgba(0,0,0,0.25); padding: 0 4px; border-radius: 4px; }
-  /* Overskriften med knappen ude i højre hjørne af feltet. */
-  .overskrift { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-  .overskrift .lille { margin-top: 4px; }
   form.maegler { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 16px; }
   form.maegler label { display: block; font-size: 0.8rem; color: rgba(255,255,255,0.7); margin-bottom: 4px; }
   form.maegler input {
@@ -558,34 +537,213 @@ $kAfviste = $kStmt->fetchAll();
   </nav>
 
   <div class="container">
-    <div class="panel">
-      <div class="overskrift">
+    <div class="top-raekke">
+
+      <!-- Venstre: send et link til en ejendomsmægler -->
+      <section class="panel boks maegler-boks" id="maegler">
+        <h2>Ejendomsmæglere</h2>
+        <p class="boks-lead">Personligt link til vedtægter, regnskaber og referater.
+          Virker én gang og giver adgang i <?php echo MAEGLER_TIMER; ?> timer.</p>
+
+        <form method="post" class="stak">
+          <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+          <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+          <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+          <label for="maegler_mail">Mæglerens mail *</label>
+          <input id="maegler_mail" name="maegler_mail" type="email" required maxlength="255" autocomplete="off" placeholder="navn@maegler.dk">
+          <div class="to-felter">
+            <div>
+              <label for="maegler_navn">Navn</label>
+              <input id="maegler_navn" name="maegler_navn" type="text" maxlength="255" autocomplete="off">
+            </div>
+            <div>
+              <label for="maegler_firma">Firma</label>
+              <input id="maegler_firma" name="maegler_firma" type="text" maxlength="255" autocomplete="off">
+            </div>
+          </div>
+          <label for="maegler_ejendom">Ejendom, der sælges</label>
+          <input id="maegler_ejendom" name="maegler_ejendom" type="text" maxlength="255"
+                 list="maegler-adresser" placeholder="fx Ahornvænget 3" autocomplete="off">
+          <datalist id="maegler-adresser">
+            <?php foreach ($huse as $h): ?>
+              <option value="<?php echo $e($h['adresse']); ?>">
+            <?php endforeach; ?>
+          </datalist>
+          <button type="submit" name="handling" value="maegler-send" class="blaa fuld">Send mæglerlink</button>
+        </form>
+
+        <div class="liste-top">
+          <h3>Aktive links</h3>
+          <a class="lille-link" href="maegler.php" target="_blank" rel="noopener">Se mæglersiden ↗</a>
+        </div>
+        <?php if ($maeglereAktive === []): ?>
+          <p class="tom">Ingen aktive links lige nu.</p>
+        <?php else: ?>
+          <ul class="kort-liste">
+            <?php foreach ($maeglereAktive as $m): ?>
+              <li>
+                <div>
+                  <b><?php echo $e($m['navn'] !== '' ? $m['navn'] : $m['mail']); ?></b>
+                  <?php if ($m['firma'] !== ''): ?><span class="graa"> · <?php echo $e($m['firma']); ?></span><?php endif; ?>
+                  <small>
+                    <?php echo $m['ejendom'] !== '' ? $e($m['ejendom']) . ' · ' : ''; ?>
+                    <?php echo $m['foerste_brug_at'] !== null ? 'åbnet ' . $e(date('d-m H.i', strtotime($m['foerste_brug_at']))) : 'ikke åbnet'; ?>
+                    · til <?php echo $e(date('d-m H.i', strtotime($m['udloeber_at']))); ?>
+                  </small>
+                </div>
+                <form method="post" data-bekraeft="Luk linket til <?php echo $e($m['mail']); ?> nu?">
+                  <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                  <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+                  <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+                  <input type="hidden" name="maegler_id" value="<?php echo (int)$m['id']; ?>">
+                  <button type="submit" name="handling" value="maegler-luk" class="lille">Luk</button>
+                </form>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+        <?php endif; ?>
+
+        <?php if ($maeglereTidligere !== []): ?>
+          <details class="tidligere">
+            <summary>Tidligere links (<?php echo count($maeglereTidligere); ?>)</summary>
+            <ul class="kort-liste">
+              <?php foreach ($maeglereTidligere as $m): ?>
+                <li class="slukket">
+                  <div>
+                    <b><?php echo $e($m['navn'] !== '' ? $m['navn'] : $m['mail']); ?></b>
+                    <small>
+                      sendt <?php echo $e(date('d-m-Y', strtotime($m['created_at']))); ?>
+                      <?php echo $m['ejendom'] !== '' ? ' · ' . $e($m['ejendom']) : ''; ?>
+                      · <?php echo $m['foerste_brug_at'] !== null ? 'åbnet' : 'aldrig åbnet'; ?>
+                      · <?php echo $m['lukket_at'] !== null && $m['lukket_at'] < $m['udloeber_at'] ? 'lukket' : 'udløbet'; ?>
+                    </small>
+                  </div>
+                </li>
+              <?php endforeach; ?>
+            </ul>
+          </details>
+        <?php endif; ?>
+      </section>
+
+      <!-- Midten: Admin -->
+      <section class="panel boks admin-boks">
         <h1>Admin</h1>
-        <span style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a class="lille" href="#kontingent" title="Hop ned til Kontingent">Kontingent ↓</a>
-          <a class="lille" href="#maegler" title="Hop ned til Ejendomsmæglere">Ejendomsmæglere ↓</a>
-        </span>
-      </div>
-      <p class="lead">Én række pr. sommerhus og én linje pr. person: hvem der
-        bor der, og om hver af dem har et login. Alle — ejer som medejer — får
-        deres egen kode på deres egen mail. Skal én have en ny kode, så tryk
-        <b>Ret</b> ud for personen og <b>Send login</b> derinde. Personens
-        gamle kode holder op med at virke; de andre på adressen røres ikke.
-        Hver kode er unik og virker kun én gang. Søg eller vælg et filter for
-        at sende login til netop dem, der er udsøgt.</p>
+        <p class="lead">Én række pr. sommerhus og én linje pr. person. Tryk <b>Ret</b>
+          ud for en person for at rette oplysninger, sende et nyt login eller se og
+          registrere husstandens kontingent.</p>
+        <p class="lead">Alle — ejer som medejer — får deres egen kode på deres egen mail.
+          Hver kode er unik og virker kun én gang. Søg eller vælg et filter for at sende
+          login til netop dem, der er udsøgt.</p>
 
-      <div class="advarsel">
-        Siden indeholder personoplysninger om navngivne mennesker. Del ikke
-        skærmbilleder eller udtræk, og lad den ikke stå åben på en delt skærm.
-      </div>
+        <div class="advarsel">
+          Siden indeholder personoplysninger om navngivne mennesker. Del ikke
+          skærmbilleder eller udtræk, og lad den ikke stå åben på en delt skærm.
+        </div>
 
-      <?php if ($besked !== ''): ?>
-        <div class="besked ok"><?php echo $e($besked); ?></div>
-      <?php endif; ?>
-      <?php if ($fejl !== ''): ?>
-        <div class="besked fejl"><?php echo $e($fejl); ?></div>
-      <?php endif; ?>
+        <?php if ($besked !== ''): ?>
+          <div class="besked ok"><?php echo $e($besked); ?></div>
+        <?php endif; ?>
+        <?php if ($fejl !== ''): ?>
+          <div class="besked fejl"><?php echo $e($fejl); ?></div>
+        <?php endif; ?>
 
+        <div class="handlinger">
+          <a class="tilfoej" href="beboer-ret.php">+ Tilføj beboer</a>
+          <form method="post" data-bekraeft="Send en kode til <?php echo $naesteBunke; ?> personer nu?">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+            <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+            <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+            <button type="submit" name="handling" value="send-alle" class="blaa"
+                    title="Til hver person — ejer og medejer — der har en mail, men hverken har et login eller har fået en kode før. <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen."
+                    <?php echo $naesteBunke === 0 ? 'disabled' : ''; ?>>
+              <?php if ($naesteBunke === 0): ?>
+                Alle med mail har fået et login
+              <?php elseif (count($tilUdsendelse) > $naesteBunke): ?>
+                Send login til de næste <?php echo $naesteBunke; ?> (<?php echo count($tilUdsendelse); ?> mangler)
+              <?php else: ?>
+                Send login til alle (<?php echo $naesteBunke; ?>)
+              <?php endif; ?>
+            </button>
+          </form>
+          <?php if ($erUdsoegt): ?>
+            <form method="post" data-bekraeft="Send et nyt login til <?php echo $naesteUdsoegte; ?> af de udsøgte nu?&#10;&#10;Hver får sin egen kode, der kun virker én gang. En kode, de har fået før, holder op med at virke. Dem, der allerede har et login, springes over.">
+              <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+              <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+              <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+              <input type="hidden" name="runde" value="<?php echo $e($runde); ?>">
+              <button type="submit" name="handling" value="send-udsoegte" class="blaa"
+                      title="Til hver person i søgningen herunder, der har en mail, men intet login — også dem, der har fået en kode før uden at bruge den. <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen."
+                      <?php echo $naesteUdsoegte === 0 ? 'disabled' : ''; ?>>
+                <?php if ($naesteUdsoegte === 0): ?>
+                  <?php echo $runde !== '' ? 'Alle udsøgte har fået en kode' : 'Ingen udsøgte mangler login'; ?>
+                <?php elseif (count($tilUdsoegte) > $naesteUdsoegte): ?>
+                  Send login til de næste <?php echo $naesteUdsoegte; ?> udsøgte (<?php echo count($tilUdsoegte); ?> mangler)
+                <?php else: ?>
+                  Send login til de udsøgte (<?php echo $naesteUdsoegte; ?>)
+                <?php endif; ?>
+              </button>
+            </form>
+          <?php endif; ?>
+        </div>
+        <?php if (count($tilUdsendelse) > ADMIN_SEND_AD_GANGEN): ?>
+          <p class="smaat">Der sendes <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen, så
+            serveren ikke løber tør for tid. Tryk igen, til alle har fået en —
+            ingen får koden to gange.</p>
+        <?php endif; ?>
+      </section>
+
+      <!-- Højre: hovedoverblik -->
+      <aside class="panel boks overblik">
+        <h2>Overblik</h2>
+        <div class="ov-gitter">
+          <a class="ov" href="admin.php">
+            <span class="ov-tal"><?php echo $ov['husstande']; ?></span>
+            <span class="ov-navn">husstande</span>
+            <span class="ov-under"><?php echo $ov['personer']; ?> personer i kartoteket</span>
+          </a>
+          <a class="ov <?php echo $ov['login_pct'] >= 80 ? 'god' : ''; ?>" href="admin.php?vis=ikke-oprettet">
+            <span class="ov-tal"><?php echo $ov['login_pct']; ?>%</span>
+            <span class="ov-navn">har login</span>
+            <span class="ov-under"><?php echo $ov['med_login']; ?> af <?php echo $ov['personer']; ?> · <?php echo $antal['ikke-oprettet']; ?> husstande mangler</span>
+            <span class="maaler"><span style="width:<?php echo $ov['login_pct']; ?>%"></span></span>
+          </a>
+          <a class="ov <?php echo $antal['kontingent'] === 0 ? 'god' : ($kData['dage_over'] >= KONTINGENT_ROED_DAGE ? 'daarlig' : ($kData['dage_over'] >= KONTINGENT_GUL_DAGE ? 'advar' : '')); ?>" href="admin.php?vis=kontingent">
+            <span class="ov-tal"><?php echo $ov['betalt_pct']; ?>%</span>
+            <span class="ov-navn">kontingent <?php echo $kAar; ?></span>
+            <span class="ov-under"><?php echo $antal['kontingent'] === 0 ? 'alle har betalt' : $antal['kontingent'] . ' mangler at betale'; ?></span>
+            <span class="maaler"><span style="width:<?php echo $ov['betalt_pct']; ?>%"></span></span>
+          </a>
+          <a class="ov" href="#kontingent">
+            <span class="ov-tal"><?php echo count($kKortHuse); ?></span>
+            <span class="ov-navn">kort tilmeldt</span>
+            <span class="ov-under">næste træk <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?><?php
+              echo $kBeloeb > 0 ? ' · ' . $e(kontingent_kr($kBeloeb)) : ''; ?></span>
+          </a>
+          <a class="ov <?php echo $antal['ejer-forkert'] > 0 ? 'advar' : 'god'; ?>" href="admin.php?vis=ejer-forkert">
+            <span class="ov-tal"><?php echo $antal['ejer-forkert']; ?></span>
+            <span class="ov-navn">ejer ≠ OIS</span>
+            <span class="ov-under"><?php echo $sidstTjekket ? 'tjekket ' . $e(date('d-m-Y', strtotime($sidstTjekket))) : 'ikke tjekket endnu'; ?></span>
+          </a>
+          <a class="ov <?php echo ($antal['problemer'] + $antal['mangler']) > 0 ? 'advar' : 'god'; ?>" href="admin.php?vis=problemer">
+            <span class="ov-tal"><?php echo $antal['problemer'] + $antal['mangler']; ?></span>
+            <span class="ov-navn">mangler oplysninger</span>
+            <span class="ov-under"><?php echo $antal['problemer']; ?> mail/tlf · <?php echo $antal['mangler']; ?> hjemmeadresse</span>
+          </a>
+          <a class="ov" href="#maegler">
+            <span class="ov-tal"><?php echo count($maeglereAktive); ?></span>
+            <span class="ov-navn">mæglerlinks aktive</span>
+            <span class="ov-under"><?php echo count($maeglere); ?> sendt i alt</span>
+          </a>
+          <a class="ov <?php echo count($kAfviste) > 0 ? 'daarlig' : ''; ?>" href="#kontingent">
+            <span class="ov-tal"><?php echo count($kAfviste); ?></span>
+            <span class="ov-navn">afviste kort</span>
+            <span class="ov-under"><?php echo qp_klar() ? 'QuickPay kører' : 'QuickPay ikke sat op'; ?></span>
+          </a>
+        </div>
+      </aside>
+    </div>
+
+    <div class="panel">
       <div class="tal">
         <?php foreach ($filtre as $f => $tekst): ?>
           <?php
@@ -598,58 +756,15 @@ $kAfviste = $kStmt->fetchAll();
         <?php endforeach; ?>
       </div>
 
-      <div class="linje">
-        <form method="get" class="soeg">
-          <?php if ($vis !== ''): ?><input type="hidden" name="vis" value="<?php echo $e($vis); ?>"><?php endif; ?>
-          <input type="search" name="s" placeholder="Søg på navn, adresse, mail, by eller telefon"
-                 value="<?php echo $e($soeg); ?>">
-          <button type="submit">Søg</button>
-          <?php if ($soeg !== '' || $vis !== ''): ?>
-            <a class="login-btn" href="admin.php" style="padding:11px 20px;">Nulstil</a>
-          <?php endif; ?>
-        </form>
-        <a class="tilfoej" href="beboer-ret.php">+ Tilføj beboer</a>
-        <form method="post" data-bekraeft="Send en kode til <?php echo $naesteBunke; ?> personer nu?">
-          <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-          <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-          <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-          <button type="submit" name="handling" value="send-alle" class="blaa"
-                  title="Til hver person — ejer og medejer — der har en mail, men hverken har et login eller har fået en kode før. <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen."
-                  <?php echo $naesteBunke === 0 ? 'disabled' : ''; ?>>
-            <?php if ($naesteBunke === 0): ?>
-              Alle med mail har fået et login
-            <?php elseif (count($tilUdsendelse) > $naesteBunke): ?>
-              Send login til de næste <?php echo $naesteBunke; ?> (<?php echo count($tilUdsendelse); ?> mangler)
-            <?php else: ?>
-              Send login til alle (<?php echo $naesteBunke; ?>)
-            <?php endif; ?>
-          </button>
-        </form>
-        <?php if ($erUdsoegt): ?>
-          <form method="post" data-bekraeft="Send et nyt login til <?php echo $naesteUdsoegte; ?> af de udsøgte nu?&#10;&#10;Hver får sin egen kode, der kun virker én gang. En kode, de har fået før, holder op med at virke. Dem, der allerede har et login, springes over.">
-            <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-            <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-            <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-            <input type="hidden" name="runde" value="<?php echo $e($runde); ?>">
-            <button type="submit" name="handling" value="send-udsoegte" class="blaa"
-                    title="Til hver person i søgningen herunder, der har en mail, men intet login — også dem, der har fået en kode før uden at bruge den. <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen."
-                    <?php echo $naesteUdsoegte === 0 ? 'disabled' : ''; ?>>
-              <?php if ($naesteUdsoegte === 0): ?>
-                <?php echo $runde !== '' ? 'Alle udsøgte har fået en kode' : 'Ingen udsøgte mangler login'; ?>
-              <?php elseif (count($tilUdsoegte) > $naesteUdsoegte): ?>
-                Send login til de næste <?php echo $naesteUdsoegte; ?> udsøgte (<?php echo count($tilUdsoegte); ?> mangler)
-              <?php else: ?>
-                Send login til de udsøgte (<?php echo $naesteUdsoegte; ?>)
-              <?php endif; ?>
-            </button>
-          </form>
+      <form method="get" class="soeg">
+        <?php if ($vis !== ''): ?><input type="hidden" name="vis" value="<?php echo $e($vis); ?>"><?php endif; ?>
+        <input type="search" name="s" placeholder="Søg på navn, adresse, mail, by eller telefon"
+               value="<?php echo $e($soeg); ?>">
+        <button type="submit">Søg</button>
+        <?php if ($soeg !== '' || $vis !== ''): ?>
+          <a class="login-btn" href="admin.php" style="padding:11px 20px;">Nulstil</a>
         <?php endif; ?>
-      </div>
-      <?php if (count($tilUdsendelse) > ADMIN_SEND_AD_GANGEN): ?>
-        <p class="smaat">Der sendes <?php echo ADMIN_SEND_AD_GANGEN; ?> ad gangen, så
-          serveren ikke løber tør for tid. Tryk igen, til alle har fået en —
-          ingen får koden to gange.</p>
-      <?php endif; ?>
+      </form>
     </div>
 
     <div class="panel">
@@ -804,9 +919,9 @@ $kAfviste = $kStmt->fetchAll();
     <div class="panel" id="kontingent">
       <h2 style="font-size:1.4rem;margin-bottom:8px;">Kontingent</h2>
       <p class="lead">Medlemmerne tilmelder husstandens kort på
-        <a href="kontingent.php">kontingentsiden</a>. Kontingentet trækkes automatisk
-        på trækdatoen hvert år — én gang pr. husstand. Tilmelding trækker ingen penge;
-        første træk sker på den første trækdato efter tilmeldingen.</p>
+        <a href="kontingent.php">kontingentsiden</a>, og kontingentet trækkes automatisk
+        på trækdatoen hvert år — én gang pr. husstand. Den enkelte husstands kort og
+        betalinger — og registrering af betaling via bank — finder du under <b>Ret</b>.</p>
 
       <?php if (!qp_klar()): ?>
         <div class="advarsel">QuickPay er ikke sat op endnu, så medlemmerne kan ikke
@@ -816,13 +931,10 @@ $kAfviste = $kStmt->fetchAll();
       <?php endif; ?>
 
       <div class="tal">
-        <div class="tal-boks"><b><?php echo $kOversigt['aftaler']; ?></b><span>husstande med kort</span></div>
-        <div class="tal-boks"><b><?php echo $kOversigt['betalt']; ?></b><span>betalt for <?php echo $kAar; ?><?php
+        <div class="tal-boks"><b><?php echo $kOversigt['betalt']; ?></b><span>betalinger for <?php echo $kAar; ?><?php
           echo $kOversigt['bank'] > 0 ? ' (heraf ' . $kOversigt['bank'] . ' via bank)' : ''; ?></span></div>
         <div class="tal-boks"><b><?php echo $e(kontingent_kr($kOversigt['sum'])); ?></b><span>indbetalt for <?php echo $kAar; ?></span></div>
-        <a class="tal-boks" href="admin.php?vis=kontingent" style="text-decoration:none;"
-           title="Vis husstandene i listen ovenfor"><b><?php echo $kOversigt['mangler']; ?></b><span>mangler at betale for <?php echo $kAar; ?> →</span></a>
-        <div class="tal-boks"><b><?php echo count($kAfviste); ?></b><span>afviste kort i <?php echo $kAar; ?></span></div>
+        <div class="tal-boks"><b><?php echo count($kKortHuse); ?></b><span>husstande med kort</span></div>
       </div>
 
       <form method="post" class="maegler">
@@ -835,7 +947,7 @@ $kAfviste = $kStmt->fetchAll();
                  value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>" placeholder="fx 1.250,00">
         </div>
         <div>
-          <label for="k_dag">Trækdato hvert år</label>
+          <label for="k_dag">Trækdato og betalingsfrist hvert år</label>
           <div style="display:flex;gap:8px;">
             <input id="k_dag" name="k_dag" type="number" min="1" max="31" required style="width:80px;"
                    value="<?php echo (int)substr($kDato, 3, 2); ?>">
@@ -853,67 +965,6 @@ $kAfviste = $kStmt->fetchAll();
         </div>
       </form>
 
-      <h3 style="margin:22px 0 4px;font-size:1rem;">Betalt via bank</h3>
-      <p class="smaat" style="margin-top:0;">Har en husstand betalt ved bankoverførsel, så registrér det her.
-        Så tæller året som betalt, og et tilmeldt kort bliver ikke trukket for det år.</p>
-      <form method="post" class="maegler" style="margin-top:10px;">
-        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-        <div>
-          <label for="k_adresse">Husstand</label>
-          <input id="k_adresse" name="k_adresse" type="text" required list="kontingent-adresser"
-                 placeholder="Skriv eller vælg adressen" autocomplete="off">
-          <datalist id="kontingent-adresser">
-            <?php foreach ($huse as $h): ?>
-              <?php if ($h['personer'] !== []): ?>
-                <option value="<?php echo $e($h['adresse']); ?>"><?php echo isset($kBetaltHuse[$h['noegle']]) ? 'betalt ' . $kAar : ''; ?></option>
-              <?php endif; ?>
-            <?php endforeach; ?>
-          </datalist>
-        </div>
-        <div>
-          <label for="k_aar">År</label>
-          <input id="k_aar" name="k_aar" type="number" required min="2020" max="<?php echo $kAar + 1; ?>" value="<?php echo $kAar; ?>">
-        </div>
-        <div>
-          <label for="k_bank_beloeb">Betalt beløb (kr.)</label>
-          <input id="k_bank_beloeb" name="k_bank_beloeb" type="text" inputmode="decimal" required
-                 value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>">
-        </div>
-        <div class="send">
-          <button type="submit" name="handling" value="kontingent-bank" class="blaa">Registrér som betalt</button>
-        </div>
-      </form>
-
-      <?php if ($kBank): ?>
-        <div class="tabel-rum">
-          <table class="maeglere">
-            <thead><tr><th>Husstand</th><th>År</th><th>Beløb</th><th>Registreret</th><th></th></tr></thead>
-            <tbody>
-              <?php foreach ($kBank as $b): ?>
-                <tr>
-                  <td><span class="navn"><?php echo $e($b['adresse']); ?></span></td>
-                  <td><?php echo (int)$b['aar']; ?></td>
-                  <td><?php echo $e(kontingent_kr((int)$b['beloeb'])); ?></td>
-                  <td><?php echo $e(date('d-m-Y', strtotime((string)$b['created_at']))); ?>
-                    <?php if ($b['registreret_af'] !== ''): ?><div class="smaat">af <?php echo $e($b['registreret_af']); ?></div><?php endif; ?></td>
-                  <td class="knap-celle">
-                    <form method="post" data-bekraeft="Fjern bankbetalingen for <?php echo $e($b['adresse']); ?> (<?php echo (int)$b['aar']; ?>)? Så kan et tilmeldt kort blive trukket for året.">
-                      <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-                      <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-                      <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-                      <input type="hidden" name="betaling_id" value="<?php echo (int)$b['id']; ?>">
-                      <button type="submit" name="handling" value="kontingent-bank-slet" class="lille">Fortryd</button>
-                    </form>
-                  </td>
-                </tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
-        </div>
-      <?php endif; ?>
-
       <?php if ($kAfviste): ?>
         <h3 style="margin:20px 0 6px;font-size:1rem;">Afviste kort i <?php echo $kAar; ?></h3>
         <div class="tabel-rum">
@@ -922,146 +973,11 @@ $kAfviste = $kStmt->fetchAll();
             <tbody>
               <?php foreach ($kAfviste as $a): ?>
                 <tr>
-                  <td><span class="navn"><?php echo $e($a['adresse']); ?></span>
+                  <td><a class="navn" style="color:#fff;" href="admin.php?s=<?php echo $e(rawurlencode($a['adresse'])); ?>"><?php echo $e($a['adresse']); ?></a>
                     <div class="detalje"><?php echo $e($a['navn']); ?> · <a href="mailto:<?php echo $e($a['mail']); ?>"><?php echo $e($a['mail']); ?></a></div></td>
                   <td><?php echo $e($a['kort']); ?></td>
                   <td><?php echo (int)$a['forsoeg']; ?> af <?php echo KONTINGENT_FORSOEG; ?></td>
                   <td><?php echo $e($a['fejl']); ?></td>
-                </tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
-        </div>
-      <?php endif; ?>
-
-      <?php if ($kAftaler): ?>
-        <h3 style="margin:20px 0 6px;font-size:1rem;">Husstande med kort</h3>
-        <div class="tabel-rum">
-          <table class="maeglere">
-            <thead><tr><th>Husstand</th><th>Kort</th><th>Tilmeldt</th><th><?php echo $kAar; ?></th><th></th></tr></thead>
-            <tbody>
-              <?php foreach ($kAftaler as $a): ?>
-                <tr>
-                  <td><span class="navn"><?php echo $e($a['adresse']); ?></span>
-                    <div class="detalje"><?php echo $e($a['navn']); ?></div></td>
-                  <td><?php echo $e($a['kort']); ?>
-                    <?php if ((int)$a['test'] === 1): ?><span class="maerke vent">test</span><?php endif; ?></td>
-                  <td><?php echo $e(date('d-m-Y', strtotime((string)$a['aktiv_at']))); ?></td>
-                  <td>
-                    <?php $st = $a['aarets_status']; ?>
-                    <?php if ($st === 'betalt'): ?><span class="maerke ja">betalt</span>
-                    <?php elseif ($st === 'afventer'): ?><span class="maerke vent">behandles</span>
-                    <?php elseif ($st === 'afvist'): ?><span class="maerke stop">afvist</span>
-                    <?php else: ?><span class="smaat">—</span><?php endif; ?>
-                  </td>
-                  <td class="knap-celle">
-                    <form method="post" data-bekraeft="Afmeld kortet for <?php echo $e($a['adresse']); ?>? Så trækkes kontingentet ikke automatisk.">
-                      <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-                      <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-                      <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-                      <input type="hidden" name="aftale_id" value="<?php echo (int)$a['id']; ?>">
-                      <button type="submit" name="handling" value="kontingent-afmeld" class="lille">Afmeld</button>
-                    </form>
-                  </td>
-                </tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
-        </div>
-      <?php endif; ?>
-    </div>
-
-    <div class="panel" id="maegler">
-      <h2 style="font-size:1.4rem;margin-bottom:8px;">Ejendomsmæglere</h2>
-      <p class="lead">Send et personligt link til en ejendomsmægler. Linket virker kun
-        første gang, der klikkes på det; derefter er mægleren logget ind i den browser
-        i op til <?php echo MAEGLER_TIMER; ?> timer fra afsendelsen. Det giver kun adgang til
-        <a href="maegler.php">mæglersiden</a> med vedtægter, regnskaber, referater og
-        dagsordener — ikke til medlemsområdet. Sendes et nyt link til samme mail,
-        holder det gamle op med at virke.</p>
-
-      <form method="post" class="maegler">
-        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-        <div>
-          <label for="maegler_mail">Mæglerens mail *</label>
-          <input id="maegler_mail" name="maegler_mail" type="email" required maxlength="255" autocomplete="off">
-        </div>
-        <div>
-          <label for="maegler_navn">Navn</label>
-          <input id="maegler_navn" name="maegler_navn" type="text" maxlength="255" autocomplete="off">
-        </div>
-        <div>
-          <label for="maegler_firma">Firma</label>
-          <input id="maegler_firma" name="maegler_firma" type="text" maxlength="255" autocomplete="off">
-        </div>
-        <div>
-          <label for="maegler_ejendom">Ejendom, der sælges</label>
-          <input id="maegler_ejendom" name="maegler_ejendom" type="text" maxlength="255"
-                 list="maegler-adresser" placeholder="fx Ahornvænget 3" autocomplete="off">
-          <datalist id="maegler-adresser">
-            <?php foreach ($huse as $h): ?>
-              <option value="<?php echo $e($h['adresse']); ?>">
-            <?php endforeach; ?>
-          </datalist>
-        </div>
-        <div class="send">
-          <button type="submit" name="handling" value="maegler-send" class="blaa">Send mæglerlink</button>
-          <a class="lille" href="maegler.php" target="_blank" rel="noopener">Se mæglersiden</a>
-        </div>
-      </form>
-
-      <?php if ($maeglere): ?>
-        <div class="tabel-rum">
-          <table class="maeglere">
-            <thead>
-              <tr><th>Mægler</th><th>Ejendom</th><th>Sendt</th><th>Status</th><th>Linket</th><th></th></tr>
-            </thead>
-            <tbody>
-              <?php foreach ($maeglere as $m): ?>
-                <?php $aktiv = (int)$m['aktiv'] === 1; ?>
-                <tr class="<?php echo $aktiv ? '' : 'udloebet'; ?>">
-                  <td>
-                    <span class="navn"><?php echo $e($m['navn'] !== '' ? $m['navn'] : $m['mail']); ?></span>
-                    <div class="detalje"><?php echo $e(implode(' · ', array_filter([$m['navn'] !== '' ? $m['mail'] : '', $m['firma']]))); ?></div>
-                  </td>
-                  <td><?php echo $e($m['ejendom']); ?></td>
-                  <td>
-                    <?php echo $e(date('d-m-Y H.i', strtotime($m['created_at']))); ?>
-                    <?php if ($m['oprettet_navn'] !== ''): ?><div class="smaat">af <?php echo $e($m['oprettet_navn']); ?></div><?php endif; ?>
-                  </td>
-                  <td>
-                    <?php if ($aktiv): ?>
-                      <span class="maerke ja">aktiv</span>
-                      <div class="smaat">til <?php echo $e(date('d-m-Y H.i', strtotime($m['udloeber_at']))); ?></div>
-                    <?php elseif ($m['lukket_at'] !== null && $m['lukket_at'] < $m['udloeber_at']): ?>
-                      <span class="maerke stop">lukket</span>
-                    <?php else: ?>
-                      <span class="maerke nej">udløbet</span>
-                    <?php endif; ?>
-                  </td>
-                  <td>
-                    <?php if ($m['foerste_brug_at'] !== null): ?>
-                      åbnet <?php echo $e(date('d-m-Y H.i', strtotime($m['foerste_brug_at']))); ?>
-                      <?php if ($m['sidst_brugt_at'] !== null && $m['sidst_brugt_at'] !== $m['foerste_brug_at']): ?>
-                        <div class="smaat">sidst set <?php echo $e(date('d-m-Y H.i', strtotime($m['sidst_brugt_at']))); ?></div>
-                      <?php endif; ?>
-                    <?php else: ?>
-                      <span class="smaat">ikke åbnet</span>
-                    <?php endif; ?>
-                  </td>
-                  <td class="knap-celle">
-                    <?php if ($aktiv): ?>
-                      <form method="post" data-bekraeft="Luk linket til <?php echo $e($m['mail']); ?> nu?">
-                        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-                        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
-                        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
-                        <input type="hidden" name="maegler_id" value="<?php echo (int)$m['id']; ?>">
-                        <button type="submit" name="handling" value="maegler-luk" class="lille">Luk</button>
-                      </form>
-                    <?php endif; ?>
-                  </td>
                 </tr>
               <?php endforeach; ?>
             </tbody>
