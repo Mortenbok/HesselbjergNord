@@ -9,6 +9,7 @@
  */
 
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/maegler.php';
 
 /** Den underskrevne udgave, som ligger vedhæftet siden. */
 const VEDTAEGTER_PDF = 'vedtaegter-2017-02-19.pdf';
@@ -18,7 +19,7 @@ const VEDTAEGTER_PDF_NAVN = 'Vedtaegter Hesselbjerg Nord 19-02-2017.pdf';
 // ?fil=pdf — selve filen. Skal ligge før al HTML-udskrift.
 // ---------------------------------------------------------------------------
 if (($_GET['fil'] ?? '') === 'pdf') {
-    if (!auth_check()) {
+    if (!maegler_eller_medlem()) {
         http_response_code(403);
         header('Content-Type: text/plain; charset=utf-8');
         exit('Login kræves.');

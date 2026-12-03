@@ -1,0 +1,269 @@
+<?php
+/**
+ * Adgang for ejendomsmæglere.
+ *
+ * Bestyrelsen skriver mæglerens mail på admin.php, og mægleren får et
+ * personligt link, der virker i MAEGLER_TIMER timer. Linket logger ind på
+ * maegler.php — en side med foreningens dokumenter, lavet til at sælge et
+ * hus i området efter. Mægleren kommer IKKE ind i medlemsområdet: auth_check()
+ * kender kun medlemmernes logins, og mæglerens session har sin egen nøgle.
+ *
+ * Sikkerhed:
+ *   - Linkets kode er 32 tilfældige bytes. Kun en SHA-256-hash gemmes.
+ *   - Udløbet tjekkes mod databasens ur ved hver sidevisning og download,
+ *     så en åben fane holder op med at virke efter 48 timer.
+ *   - Et nyt link til samme mail lukker det gamle; bestyrelsen kan også
+ *     lukke et link før tid.
+ */
+
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/beboer.php';
+
+/** Hvor længe et link virker. */
+const MAEGLER_TIMER = 48;
+
+/** Sessionsnøglen. Adskilt fra medlemmernes user_id med vilje. */
+const MAEGLER_SESSION = 'maegler_id';
+
+/**
+ * Mægleradgangen, den besøgende er logget ind med — eller null, hvis der
+ * ingen er, eller den er udløbet eller lukket. Slås op én gang pr. request.
+ */
+function maegler_aktiv(): ?array
+{
+    static $cache = false;
+
+    if ($cache !== false) {
+        return $cache;
+    }
+
+    auth_start_session();
+    $id = (int)($_SESSION[MAEGLER_SESSION] ?? 0);
+
+    if ($id <= 0) {
+        return $cache = null;
+    }
+
+    global $pdo;
+
+    if (!isset($pdo)) {
+        require_once __DIR__ . '/db.php';
+    }
+
+    $stmt = $pdo->prepare(
+        'SELECT * FROM maegleradgang
+          WHERE id = :id AND lukket_at IS NULL AND udloeber_at > NOW() LIMIT 1'
+    );
+    $stmt->execute([':id' => $id]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        unset($_SESSION[MAEGLER_SESSION]);
+
+        return $cache = null;
+    }
+
+    return $cache = $row;
+}
+
+/** Må den besøgende hente foreningens dokumenter? Medlem eller mægler. */
+function maegler_eller_medlem(): bool
+{
+    return auth_check() || maegler_aktiv() !== null;
+}
+
+/**
+ * Logger ind med koden fra linket. Returnerer 'ok', 'udloebet' (fandtes,
+ * men er udløbet eller lukket) eller 'ukendt'.
+ */
+function maegler_log_ind(PDO $pdo, string $token): string
+{
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+        return 'ukendt';
+    }
+
+    $stmt = $pdo->prepare(
+        'SELECT id, lukket_at, udloeber_at > NOW() AS gyldig
+           FROM maegleradgang WHERE token_hash = :h LIMIT 1'
+    );
+    $stmt->execute([':h' => hash('sha256', $token)]);
+    $row = $stmt->fetch();
+
+    if (!$row) {
+        return 'ukendt';
+    }
+
+    if ($row['lukket_at'] !== null || !(int)$row['gyldig']) {
+        return 'udloebet';
+    }
+
+    auth_start_session();
+    session_regenerate_id(true);
+    $_SESSION[MAEGLER_SESSION] = (int)$row['id'];
+
+    $pdo->prepare(
+        'UPDATE maegleradgang
+            SET antal_brug = antal_brug + 1, sidst_brugt_at = NOW(),
+                foerste_brug_at = COALESCE(foerste_brug_at, NOW())
+          WHERE id = :id'
+    )->execute([':id' => (int)$row['id']]);
+
+    return 'ok';
+}
+
+/** Logger mægleren ud. Et medlemslogin i samme browser røres ikke. */
+function maegler_log_ud(): void
+{
+    auth_start_session();
+    unset($_SESSION[MAEGLER_SESSION]);
+}
+
+/** Noterer en sidevisning, så bestyrelsen kan se, at linket bliver brugt. */
+function maegler_noter_visning(PDO $pdo, int $id): void
+{
+    $pdo->prepare('UPDATE maegleradgang SET sidst_brugt_at = NOW() WHERE id = :id')
+        ->execute([':id' => $id]);
+}
+
+/**
+ * Opretter et nyt link og sender det. Andre åbne links til samme mail
+ * lukkes, så der kun er ét i omløb pr. mægler.
+ *
+ * Gemmes først, når mailen er sendt. Returnerer ['ok', 'fejl', 'udloeber'].
+ */
+function maegler_send(PDO $pdo, array $felter, string $base, array $afsender): array
+{
+    $mail = beboer_mail((string)($felter['mail'] ?? ''));
+    $navn = mb_substr(trim((string)($felter['navn'] ?? '')), 0, 255);
+    $firma = mb_substr(trim((string)($felter['firma'] ?? '')), 0, 255);
+    $ejendom = mb_substr(trim((string)($felter['ejendom'] ?? '')), 0, 255);
+
+    if ($mail === '') {
+        return ['ok' => false, 'fejl' => 'Skriv en gyldig mailadresse til mægleren.', 'udloeber' => ''];
+    }
+
+    $token = bin2hex(random_bytes(32));
+    $pdo->beginTransaction();
+
+    try {
+        $pdo->prepare(
+            'UPDATE maegleradgang SET lukket_at = NOW()
+              WHERE mail = :m AND lukket_at IS NULL AND udloeber_at > NOW()'
+        )->execute([':m' => $mail]);
+
+        $pdo->prepare(
+            'INSERT INTO maegleradgang
+                (mail, navn, firma, ejendom, token_hash, udloeber_at, oprettet_af, oprettet_navn)
+             VALUES (:m, :n, :f, :e, :h, NOW() + INTERVAL ' . MAEGLER_TIMER . ' HOUR, :af, :afn)'
+        )->execute([
+            ':m' => $mail, ':n' => $navn, ':f' => $firma, ':e' => $ejendom,
+            ':h' => hash('sha256', $token),
+            ':af' => (int)($afsender['id'] ?? 0) ?: null,
+            ':afn' => (string)($afsender['display_name'] ?? ''),
+        ]);
+
+        $id = (int)$pdo->lastInsertId();
+        $udloeber = (string)$pdo->query('SELECT udloeber_at FROM maegleradgang WHERE id = ' . $id)->fetchColumn();
+        $link = $base . '/maegler.php?t=' . $token;
+
+        if (!maegler_send_mail($mail, $navn, $ejendom, $link, $udloeber)) {
+            $pdo->rollBack();
+
+            return ['ok' => false, 'fejl' => 'Mailen til ' . $mail . ' kunne ikke sendes. Intet er ændret.', 'udloeber' => ''];
+        }
+
+        $pdo->commit();
+    } catch (Throwable $t) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        error_log('maegler_send: ' . $t->getMessage());
+
+        return ['ok' => false, 'fejl' => 'Noget gik galt. Intet er ændret.', 'udloeber' => ''];
+    }
+
+    return ['ok' => true, 'fejl' => '', 'udloeber' => $udloeber, 'mail' => $mail];
+}
+
+/** Lukker et link før tid. */
+function maegler_luk(PDO $pdo, int $id): void
+{
+    $pdo->prepare('UPDATE maegleradgang SET lukket_at = NOW() WHERE id = :id AND lukket_at IS NULL')
+        ->execute([':id' => $id]);
+}
+
+/** De seneste links til listen på admin.php. Aktive først. */
+function maegler_liste(PDO $pdo, int $antal = 15): array
+{
+    return $pdo->query(
+        'SELECT *, (lukket_at IS NULL AND udloeber_at > NOW()) AS aktiv
+           FROM maegleradgang
+          ORDER BY aktiv DESC, created_at DESC
+          LIMIT ' . max(1, $antal)
+    )->fetchAll();
+}
+
+/** "fredag 5. december kl. 14.30" — til mail og side. */
+function maegler_tid(string $datetime): string
+{
+    $t = strtotime($datetime);
+
+    if ($t === false) {
+        return $datetime;
+    }
+
+    $dage = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
+    $maaneder = ['', 'januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli',
+                 'august', 'september', 'oktober', 'november', 'december'];
+
+    return $dage[(int)date('w', $t)] . ' ' . (int)date('j', $t) . '. '
+        . $maaneder[(int)date('n', $t)] . ' kl. ' . date('H.i', $t);
+}
+
+/** Sender linket. Returnerer true, hvis mailen gik af. */
+function maegler_send_mail(string $mail, string $navn, string $ejendom, string $link, string $udloeber): bool
+{
+    require_once __DIR__ . '/mail.php';
+
+    $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $hilsen = $navn !== '' ? 'Kære ' . $navn : 'Kære ejendomsmægler';
+    $til = maegler_tid($udloeber);
+    $om = $ejendom !== '' ? ' i forbindelse med salget af ' . $ejendom : '';
+
+    $emne = 'Mægleradgang til Grundejerforeningen Hesselbjerg Nord';
+
+    $tekst = $hilsen . "\n\n"
+        . 'Her er din personlige adgang til Grundejerforeningen Hesselbjerg Nords '
+        . 'materiale for ejendomsmæglere' . $om . ".\n\n"
+        . "Åbn dette link:\n" . $link . "\n\n"
+        . 'Linket virker i ' . MAEGLER_TIMER . ' timer — til ' . $til . ". Det er "
+        . "personligt, så send det ikke videre.\n\n"
+        . "Du finder vedtægter, regnskaber, budgetter, referater og dagsordener "
+        . "fra generalforsamlingerne, som du kan hente og give videre til køber.\n\n"
+        . "Har du brug for mere tid eller andre oplysninger, så skriv til "
+        . "bestyrelsen@hesselbjergnord.dk.\n\n"
+        . "Venlig hilsen\nBestyrelsen\nGrundejerforeningen Hesselbjerg Nord";
+
+    $html = mail_brev_html(
+        $emne,
+        $hilsen,
+        ['Her er din personlige adgang til Grundejerforeningen Hesselbjerg Nords materiale for '
+            . 'ejendomsmæglere' . ($ejendom !== '' ? ' i forbindelse med salget af <b>' . $e($ejendom) . '</b>' : '') . '.'],
+        'Se foreningens materiale',
+        $link,
+        [
+            'Linket virker i ' . MAEGLER_TIMER . ' timer — til <b>' . $e($til) . '</b>. '
+                . 'Det er personligt, så send det ikke videre.',
+            'Du finder vedtægter, regnskaber, budgetter, referater og dagsordener fra '
+                . 'generalforsamlingerne, som du kan hente og give videre til køber.',
+            'Har du brug for mere tid eller andre oplysninger, så skriv til '
+                . '<a href="mailto:bestyrelsen@hesselbjergnord.dk" style="color:#2f7fb8;">'
+                . 'bestyrelsen@hesselbjergnord.dk</a>.',
+        ]
+    );
+
+    $svar = mail_send([$mail], $emne, $tekst, $html, ['logo' => MAIL_LOGO]);
+
+    return ($svar['ok'] ?? 0) > 0;
+}

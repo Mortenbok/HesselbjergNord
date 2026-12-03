@@ -236,3 +236,32 @@ CREATE TABLE IF NOT EXISTS residents (
   KEY idx_residents_status (status, created_at),
   KEY idx_residents_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- maegleradgang — personlige links til ejendomsmæglere
+-- ---------------------------------------------------------------------------
+-- Bestyrelsen sender linket fra admin.php. Det virker i 48 timer og giver
+-- kun adgang til maegler.php og foreningens dokumenter — ikke til
+-- medlemsområdet. Kun en SHA-256-hash af linkets kode gemmes, så et udtræk
+-- af tabellen ikke kan bruges til at komme ind. Et nyt link til samme mail
+-- lukker det gamle. Se public_html/includes/maegler.php.
+CREATE TABLE IF NOT EXISTS maegleradgang (
+  id INT NOT NULL AUTO_INCREMENT,
+  mail VARCHAR(255) NOT NULL,
+  navn VARCHAR(255) NOT NULL DEFAULT '',
+  firma VARCHAR(255) NOT NULL DEFAULT '',
+  ejendom VARCHAR(255) NOT NULL DEFAULT '',
+  token_hash CHAR(64) NOT NULL,
+  udloeber_at DATETIME NOT NULL,
+  lukket_at DATETIME NULL DEFAULT NULL,
+  oprettet_af INT NULL DEFAULT NULL,
+  oprettet_navn VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  foerste_brug_at DATETIME NULL DEFAULT NULL,
+  sidst_brugt_at DATETIME NULL DEFAULT NULL,
+  antal_brug INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_maegler_token (token_hash),
+  KEY idx_maegler_mail (mail),
+  KEY idx_maegler_udloeb (udloeber_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

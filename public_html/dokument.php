@@ -1,7 +1,8 @@
 <?php
 /**
  * Serverer et dokument fra uploads/dokumenter/ — men kun til brugere, der er
- * logget ind. uploads/ er spærret for direkte adgang via .htaccess.
+ * logget ind, eller ejendomsmæglere med et gyldigt link (includes/maegler.php).
+ * uploads/ er spærret for direkte adgang via .htaccess.
  *
  * ?id=12            viser filen i browseren (PDF og billeder)
  * ?id=12&download=1 gemmer filen med sit oprindelige navn
@@ -10,8 +11,9 @@
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/documents.php';
+require_once __DIR__ . '/includes/maegler.php';
 
-if (!auth_check()) {
+if (!maegler_eller_medlem()) {
     http_response_code(403);
     header('Content-Type: text/plain; charset=utf-8');
     exit('Login kræves.');

@@ -66,6 +66,9 @@ function mail_headers(?string $boundary = null): string
     ]);
 }
 
+/** Foreningens mærke, lagt ind i mails som cid:logo. */
+const MAIL_LOGO = __DIR__ . '/mail-logo.jpg';
+
 /**
  * Sender én mail til hver modtager.
  *
@@ -189,4 +192,79 @@ function mail_html_del(string $html, array $billeder): string
     }
 
     return $ud . "--$graense--\r\n";
+}
+
+/**
+ * Foreningens brev i HTML: top med mærket, hilsen, afsnit, en stor knap,
+ * flere afsnit, underskrift og bund. Bruges af login-mailen og mæglermailen.
+ *
+ * $foer og $efter er afsnit, der allerede er HTML (brugerdata skal være
+ * escaped af den, der kalder). Mærket er cid:logo — send mailen med
+ * ['logo' => MAIL_LOGO] som $billeder.
+ *
+ * Mailprogrammer forstår kun gammeldags HTML: tabeller til layout og
+ * style direkte på hvert element — ingen <style>, ingen billeder udefra.
+ */
+function mail_brev_html(string $titel, string $hilsen, array $foer, string $knap, string $link, array $efter): string
+{
+    $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $p = 'margin:0 0 16px;font-size:16px;line-height:1.6;color:#2b3a42;';
+    $afsnit = static fn(array $liste): string => implode('', array_map(
+        static fn(string $a): string => '<p style="' . $p . '">' . $a . '</p>',
+        $liste
+    ));
+
+    return '<!DOCTYPE html><html lang="da"><head><meta charset="UTF-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+        . '<title>' . $e($titel) . '</title></head>'
+        . '<body style="margin:0;padding:0;background:#eef3f5;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef3f5;">'
+        . '<tr><td align="center" style="padding:28px 12px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        .   'style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;'
+        .   'font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
+
+        // Toppen: mærket, "Grundejerforeningen" i en ramme og navnet —
+        // som på forsiden. Mærket ligger i selve mailen (cid:logo).
+        . '<tr><td align="center" style="background:#1f4e63;padding:30px 32px 28px;text-align:center;">'
+        . '<img src="cid:logo" width="76" height="76" alt="" '
+        .   'style="display:block;margin:0 auto 18px;width:76px;height:76px;border:2px solid #ffffff;'
+        .   'border-radius:18px;">'
+        . '<span style="display:inline-block;padding:6px 18px;border:2px solid #ffffff;'
+        .   'border-radius:30px;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#ffffff;">'
+        .   'Grundejerforeningen</span>'
+        . '<div style="font-size:30px;font-weight:700;letter-spacing:1px;color:#ffffff;margin-top:12px;">'
+        .   'Hesselbjerg Nord</div>'
+        . '</td></tr>'
+
+        // Brevet
+        . '<tr><td style="padding:32px 32px 8px;">'
+        . '<p style="' . $p . 'font-size:18px;font-weight:600;">' . $e($hilsen) . '</p>'
+        . $afsnit($foer)
+        . '</td></tr>'
+
+        // Knappen
+        . '<tr><td align="center" style="padding:8px 32px 24px;">'
+        . '<a href="' . $e($link) . '" style="display:inline-block;background:#2f7fb8;color:#ffffff;'
+        .   'text-decoration:none;font-size:17px;font-weight:600;padding:14px 34px;border-radius:10px;">'
+        .   $e($knap) . '</a>'
+        . '<div style="font-size:12px;color:#7a8a92;margin-top:12px;line-height:1.5;">'
+        .   'Virker knappen ikke, så kopiér dette link ind i din browser:<br>'
+        .   '<a href="' . $e($link) . '" style="color:#2f7fb8;word-break:break-all;">' . $e($link) . '</a></div>'
+        . '</td></tr>'
+
+        . '<tr><td style="padding:0 32px 8px;">'
+        . $afsnit($efter)
+        . '<p style="' . $p . 'margin-bottom:28px;">Venlig hilsen<br><b>Bestyrelsen</b><br>'
+        .   'Grundejerforeningen Hesselbjerg Nord</p>'
+        . '</td></tr>'
+
+        // Bunden
+        . '<tr><td style="background:#f4f7f8;padding:16px 32px;font-size:12px;color:#7a8a92;line-height:1.5;">'
+        . 'Mailen er sendt fra <a href="https://hesselbjergnord.dk" style="color:#2f7fb8;">hesselbjergnord.dk</a>. '
+        . 'Spørgsmål? Skriv til <a href="mailto:bestyrelsen@hesselbjergnord.dk" style="color:#2f7fb8;">'
+        . 'bestyrelsen@hesselbjergnord.dk</a>.'
+        . '</td></tr>'
+
+        . '</table></td></tr></table></body></html>';
 }

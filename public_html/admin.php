@@ -17,6 +17,7 @@ require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/mail.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/ejertjek.php';
+require_once __DIR__ . '/includes/maegler.php';
 
 auth_require('index.html');
 
@@ -33,9 +34,9 @@ $soeg = trim((string)($_GET['s'] ?? $_POST['s'] ?? ''));
 $vis = (string)($_GET['vis'] ?? $_POST['vis'] ?? '');
 
 /** Tilbage til listen med samme filter og en besked. Så kan et genindlæs ikke sende igen. */
-$tilbage = static function (string $besked, string $fejl = '', string $runde = '') use ($soeg, $vis): void {
+$tilbage = static function (string $besked, string $fejl = '', string $runde = '', string $anker = '') use ($soeg, $vis): void {
     $q = array_filter(['s' => $soeg, 'vis' => $vis, 'runde' => $runde, 'besked' => $besked, 'fejl' => $fejl], 'strlen');
-    header('Location: admin.php' . ($q ? '?' . http_build_query($q) : ''), true, 303);
+    header('Location: admin.php' . ($q ? '?' . http_build_query($q) : '') . ($anker !== '' ? '#' . $anker : ''), true, 303);
     exit;
 };
 
@@ -166,6 +167,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
     }
 
+    // Ejendomsmæglere: et personligt link, der virker i MAEGLER_TIMER timer.
+    if ($handling === 'maegler-send') {
+        $svar = maegler_send($pdo, [
+            'mail' => $_POST['maegler_mail'] ?? '',
+            'navn' => $_POST['maegler_navn'] ?? '',
+            'firma' => $_POST['maegler_firma'] ?? '',
+            'ejendom' => $_POST['maegler_ejendom'] ?? '',
+        ], $base, $user);
+
+        if ($svar['ok']) {
+            $tilbage('Mæglerlinket er sendt til ' . $svar['mail'] . '. Det virker til '
+                . maegler_tid($svar['udloeber']) . '.', '', '', 'maegler');
+        }
+
+        $tilbage('', $svar['fejl'], '', 'maegler');
+    }
+
+    if ($handling === 'maegler-luk') {
+        maegler_luk($pdo, (int)($_POST['maegler_id'] ?? 0));
+        $tilbage('Mæglerlinket er lukket.', '', '', 'maegler');
+    }
+
     $tilbage('', 'Ukendt handling.');
 }
 
@@ -178,6 +201,7 @@ $fejl = (string)($_GET['fejl'] ?? '');
 $naesteBunke = min(count($tilUdsendelse), ADMIN_SEND_AD_GANGEN);
 $naesteUdsoegte = min(count($tilUdsoegte), ADMIN_SEND_AD_GANGEN);
 $erUdsoegt = $soeg !== '' || $vis !== '';
+$maeglere = maegler_liste($pdo);
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -294,6 +318,17 @@ $erUdsoegt = $soeg !== '' || $vis !== '';
   a.ejer.nej { color: #ffe0e0; background: rgba(200,60,60,0.45); border-color: rgba(255,150,150,0.75); }
   a.ejer.nej:hover { background: rgba(200,60,60,0.65); }
 
+
+  /* Ejendomsmæglere */
+  form.maegler { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 16px; }
+  form.maegler label { display: block; font-size: 0.8rem; color: rgba(255,255,255,0.7); margin-bottom: 4px; }
+  form.maegler input {
+    width: 100%; padding: 10px 12px; border-radius: 10px; font: inherit;
+    border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.08); color: #fff;
+  }
+  form.maegler .send { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  table.maeglere { min-width: 640px; margin-top: 18px; }
+  tr.udloebet td { color: rgba(255,255,255,0.5); }
 
   footer {
     position: relative; z-index: 1; text-align: center; padding: 10px 10px 30px;
@@ -549,6 +584,102 @@ $erUdsoegt = $soeg !== '' || $vis !== '';
               <?php endforeach; ?>
               </tbody>
             <?php endforeach; ?>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+
+    <div class="panel" id="maegler">
+      <h2 style="font-size:1.4rem;margin-bottom:8px;">Ejendomsmæglere</h2>
+      <p class="lead">Send et personligt link til en ejendomsmægler. Linket virker i
+        <?php echo MAEGLER_TIMER; ?> timer og giver kun adgang til
+        <a href="maegler.php">mæglersiden</a> med vedtægter, regnskaber, referater og
+        dagsordener — ikke til medlemsområdet. Sendes et nyt link til samme mail,
+        holder det gamle op med at virke.</p>
+
+      <form method="post" class="maegler">
+        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+        <div>
+          <label for="maegler_mail">Mæglerens mail *</label>
+          <input id="maegler_mail" name="maegler_mail" type="email" required maxlength="255" autocomplete="off">
+        </div>
+        <div>
+          <label for="maegler_navn">Navn</label>
+          <input id="maegler_navn" name="maegler_navn" type="text" maxlength="255" autocomplete="off">
+        </div>
+        <div>
+          <label for="maegler_firma">Firma</label>
+          <input id="maegler_firma" name="maegler_firma" type="text" maxlength="255" autocomplete="off">
+        </div>
+        <div>
+          <label for="maegler_ejendom">Ejendom, der sælges</label>
+          <input id="maegler_ejendom" name="maegler_ejendom" type="text" maxlength="255"
+                 list="maegler-adresser" placeholder="fx Ahornvænget 3" autocomplete="off">
+          <datalist id="maegler-adresser">
+            <?php foreach ($huse as $h): ?>
+              <option value="<?php echo $e($h['adresse']); ?>">
+            <?php endforeach; ?>
+          </datalist>
+        </div>
+        <div class="send">
+          <button type="submit" name="handling" value="maegler-send" class="blaa">Send mæglerlink</button>
+          <a class="lille" href="maegler.php" target="_blank" rel="noopener">Se mæglersiden</a>
+        </div>
+      </form>
+
+      <?php if ($maeglere): ?>
+        <div class="tabel-rum">
+          <table class="maeglere">
+            <thead>
+              <tr><th>Mægler</th><th>Ejendom</th><th>Sendt</th><th>Status</th><th>Brugt</th><th></th></tr>
+            </thead>
+            <tbody>
+              <?php foreach ($maeglere as $m): ?>
+                <?php $aktiv = (int)$m['aktiv'] === 1; ?>
+                <tr class="<?php echo $aktiv ? '' : 'udloebet'; ?>">
+                  <td>
+                    <span class="navn"><?php echo $e($m['navn'] !== '' ? $m['navn'] : $m['mail']); ?></span>
+                    <div class="detalje"><?php echo $e(implode(' · ', array_filter([$m['navn'] !== '' ? $m['mail'] : '', $m['firma']]))); ?></div>
+                  </td>
+                  <td><?php echo $e($m['ejendom']); ?></td>
+                  <td>
+                    <?php echo $e(date('d-m-Y H.i', strtotime($m['created_at']))); ?>
+                    <?php if ($m['oprettet_navn'] !== ''): ?><div class="smaat">af <?php echo $e($m['oprettet_navn']); ?></div><?php endif; ?>
+                  </td>
+                  <td>
+                    <?php if ($aktiv): ?>
+                      <span class="maerke ja">aktiv</span>
+                      <div class="smaat">til <?php echo $e(date('d-m-Y H.i', strtotime($m['udloeber_at']))); ?></div>
+                    <?php elseif ($m['lukket_at'] !== null && $m['lukket_at'] < $m['udloeber_at']): ?>
+                      <span class="maerke stop">lukket</span>
+                    <?php else: ?>
+                      <span class="maerke nej">udløbet</span>
+                    <?php endif; ?>
+                  </td>
+                  <td>
+                    <?php if ((int)$m['antal_brug'] > 0): ?>
+                      <?php echo (int)$m['antal_brug']; ?> gang<?php echo (int)$m['antal_brug'] === 1 ? '' : 'e'; ?>
+                      <div class="smaat">sidst <?php echo $e(date('d-m-Y H.i', strtotime($m['sidst_brugt_at']))); ?></div>
+                    <?php else: ?>
+                      <span class="smaat">ikke åbnet</span>
+                    <?php endif; ?>
+                  </td>
+                  <td class="knap-celle">
+                    <?php if ($aktiv): ?>
+                      <form method="post" data-bekraeft="Luk linket til <?php echo $e($m['mail']); ?> nu?">
+                        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+                        <input type="hidden" name="s" value="<?php echo $e($soeg); ?>">
+                        <input type="hidden" name="vis" value="<?php echo $e($vis); ?>">
+                        <input type="hidden" name="maegler_id" value="<?php echo (int)$m['id']; ?>">
+                        <button type="submit" name="handling" value="maegler-luk" class="lille">Luk</button>
+                      </form>
+                    <?php endif; ?>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
           </table>
         </div>
       <?php endif; ?>

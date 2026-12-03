@@ -326,6 +326,31 @@ try {
         }
     }
 
+    // maegleradgang — personlige links til ejendomsmæglere, der virker i
+    // 48 timer. Kun en hash af linkets kode gemmes. Se includes/maegler.php.
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS maegleradgang (
+            id INT NOT NULL AUTO_INCREMENT,
+            mail VARCHAR(255) NOT NULL,
+            navn VARCHAR(255) NOT NULL DEFAULT '',
+            firma VARCHAR(255) NOT NULL DEFAULT '',
+            ejendom VARCHAR(255) NOT NULL DEFAULT '',
+            token_hash CHAR(64) NOT NULL,
+            udloeber_at DATETIME NOT NULL,
+            lukket_at DATETIME NULL DEFAULT NULL,
+            oprettet_af INT NULL DEFAULT NULL,
+            oprettet_navn VARCHAR(255) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            foerste_brug_at DATETIME NULL DEFAULT NULL,
+            sidst_brugt_at DATETIME NULL DEFAULT NULL,
+            antal_brug INT NOT NULL DEFAULT 0,
+            PRIMARY KEY (id),
+            UNIQUE KEY uniq_maegler_token (token_hash),
+            KEY idx_maegler_mail (mail),
+            KEY idx_maegler_udloeb (udloeber_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
     // ejertjek — ejernavnene fra OIS, hentet én gang om måneden af
     // ejertjek.php. Én række pr. husstand; se includes/ejertjek.php.
     $pdo->exec("
