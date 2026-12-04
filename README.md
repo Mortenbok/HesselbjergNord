@@ -73,6 +73,7 @@ database/
 tools/              Værktøjer, der IKKE lægges på serveren (se LAESMIG.md i hver)
   bfe/              Henter BFE-numre (ejendomsnumre) til includes/bfe.php
   kort/             Bygger kortet på omraade.html ud fra OpenStreetMap
+  quickpay/         Prøv QuickPay-opsætningen (rører ikke databasen)
   sms/              Prøv SMS-opsætningen
 public_html/        Selve hjemmesiden — det, der lægges op
   includes/         Fælles logik og hemmeligheder (spærret udefra)
@@ -101,7 +102,9 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `mail.php`, `smtp.php` | Mailudsendelse, fælles mail-layout (`mail_brev_html`), logo i mails |
 | `sms.php` | SMS gennem SureSMS |
 | `maegler.php` | Ejendomsmæglernes links og login |
-| `quickpay.php` | Forbindelsen til QuickPay |
+| `quickpay.php` | Forbindelsen til QuickPay; `qp_header()` læser headere uanset CGI/modul |
+| `forening.php` | Foreningens navn, CVR, adresse, mail og telefon (til betingelserne) |
+| `betingelser.php` | Betingelser for kortbetaling og kortmærker (inline-SVG) — samme tekst på to sider |
 | `kontingent.php` | Kontingent: kortaftaler, årligt træk, bankbetalinger, status |
 
 ---
@@ -119,6 +122,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `hjertestarter.html` | Hjertestarteren |
 | `ny-beboer.php` | Ny beboer tilmelder sig kartoteket |
 | `adgang.php` | Hvor login-koden fra mail eller postkort fører hen |
+| `handelsbetingelser.php` | Betingelser for kortbetaling: pris, trækdato, afmelding, kort, CVR. Offentlig, så indløseren kan gennemgå den. Linket fra forsidens bund |
 
 ### Medlemmer (kræver login)
 
@@ -247,8 +251,11 @@ grøn (en fra kartoteket står som ejer) eller rød (ingen gør). Se `tools/bfe/
 
 **Sådan løber pengene:**
 
-1. Medlemmet trykker *Tilmeld kort* på `kontingent.php` → siden opretter et
-   abonnement hos QuickPay og sender medlemmet til QuickPays betalingsvindue.
+1. Medlemmet sætter flueben i *Jeg accepterer betingelserne for automatisk
+   kortbetaling* (tjekkes i browseren og på serveren; tid og version gemmes i
+   `kontingent_aftale.betingelser_at/_version`) og trykker *Tilmeld kort* på
+   `kontingent.php` → siden opretter et abonnement hos QuickPay og sender
+   medlemmet til QuickPays betalingsvindue. Det samme gælder *Skift kort*.
 2. Kortet godkendes (MitID/bankens app). QuickPay kalder `kontingent-callback.php`
    → aftalen bliver aktiv. Foreningen gemmer kun fx "Visa •••• 0008".
 3. Hver morgen kalder GitHub Actions `kontingent-traek.php`. Er trækdatoen nået,
@@ -427,14 +434,79 @@ Kopiér `config.local.example.php` og udfyld:
 
 ### QuickPay — fra test til drift
 
-1. Opret QuickPay-konto med indløsningsaftale (fx Clearhaven) og en API-bruger.
-2. Sæt de tre nøgler i `config.local.php` og `KONTINGENT_TOKEN` i GitHub.
-3. Sæt beløb og trækdato under **Kontingent** på admin.
-4. Slå testtilstand til i QuickPay Manager og tilmeld et testkort
-   (`1000 0000 0000 0008`). Sæt evt. trækdatoen til i går, og kør *Kontingent* under
-   Actions for at se et træk med det samme.
-5. Tjek: aftale aktiv, betaling betalt, kvittering modtaget, status grøn på admin.
-6. Slå testtilstand fra.
+Se også `tools/quickpay/LAESMIG.md`. Testkort virker på en almindelig QuickPay-konto,
+så længe testtransaktioner ikke er slået fra (Settings → Integration).
+
+**A. Opsætning**
+
+1. QuickPay-konto med indløsningsaftale hos Clearhaus, med tilladelse til
+   **abonnementer/recurring**. Clearhaus gennemgår hjemmesiden — de kigger på
+   `handelsbetingelser.php` (pris, betingelser, kortmærker, CVR, adresse, telefon).
+   CVR står i `FORENING_CVR` i `includes/forening.php`.
+2. Lav en API-bruger med adgang til abonnementer og betalinger. Sæt
+   `quickpay_api_key`, `quickpay_private_key` og `kontingent_cron_token` i
+   `config.local.php` på serveren, og `KONTINGENT_TOKEN` (samme værdi) i GitHub.
+3. Læg den samme `config.local.php` lokalt, og kør:
+
+   ```
+   php tools/quickpay/proev-quickpay.php
+   ```
+
+   Den tjekker nøglerne, pinger QuickPay, opretter og lukker et engangsabonnement
+   og selvtester callback-signaturen. **Den rører ikke databasen.**
+4. Sæt beløb og trækdato under **Kontingent** på admin.
+
+**B. Prøv et træk med det samme**
+
+Kørslen springer en aftale over, hvis den blev aktiv på eller efter trækdagen
+(`aktiv_at >= trækdag`) — det er reglen om, at tilmelding aldrig trækker i samme
+omgang. Et kort tilmeldt i dag bliver derfor IKKE trukket i dag, heller ikke
+hvis trækdatoen er sat til i går. Gør sådan:
+
+1. Log ind, sæt flueben, og tilmeld testkortet `1000 0000 0000 0008` på `kontingent.php`.
+   Tjek: aftalen er aktiv, viser "Visa •••• 0008" og et lilla *testkort*-mærke.
+2. Vælg én af to:
+   - **Dagen efter:** sæt trækdatoen på admin til **dagens dato**, eller
+   - **Samme dag:** ryk testaftalen én dag tilbage i phpMyAdmin hos Simply og sæt
+     trækdatoen til dagens dato:
+
+     ```sql
+     UPDATE kontingent_aftale SET aktiv_at = aktiv_at - INTERVAL 1 DAY
+      WHERE test = 1 AND status = 'aktiv';
+     ```
+3. GitHub → Actions → *Kontingent* → *Run workflow*. Loggen skal vise `"trukket":1`.
+4. Tjek: betalingen står som *Betalt* på `kontingent.php`, kvitteringen er kommet
+   på mail, og betalingen findes i QuickPay Manager med det rigtige beløb
+   (fx 1.250,00 DKK — ikke 12,50 eller 125.000).
+5. Prøv et afvist træk med `1000 0000 0000 0065` (skift kort → kør igen). Efter
+   3 afvisninger med 3 dages mellemrum får medlemmet en mail.
+6. **Sæt trækdatoen tilbage** til den rigtige dato på admin.
+
+Trækdatoen gælder ALLE aktive aftaler. Prøv kun et træk, før rigtige medlemmer
+har tilmeldt kort.
+
+**C. Ryd op, før testtilstand slås fra**
+
+1. Afmeld testkortet på `kontingent.php` (lukker abonnementet hos QuickPay).
+2. I phpMyAdmin — se først, hvad der fjernes:
+
+   ```sql
+   SELECT id, adresse, status, kort, test FROM kontingent_aftale
+    WHERE test = 1 OR status = 'oprettet';
+   SELECT id, adresse, aar, status, test FROM kontingent_betaling WHERE test = 1;
+   ```
+
+   Ingen af dem må stå som `aktiv`. Fjern dem så:
+
+   ```sql
+   DELETE FROM kontingent_betaling WHERE test = 1;
+   DELETE FROM kontingent_aftale WHERE (test = 1 OR status = 'oprettet') AND status <> 'aktiv';
+   ```
+
+   (`oprettet` er tilmeldinger, der blev afbrudt i betalingsvinduet. Før drift er
+   det kun prøver; efter drift skal de blive stående.)
+3. Slå testtransaktioner fra i QuickPay Manager (Settings → Integration).
+4. Tilmeld ét rigtigt kort (fx kassererens) og kontrollér, at det står uden testmærke.
 
 ---
 
@@ -472,9 +544,19 @@ Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
 
 ## Løse ender
 
-- **QuickPay er ikke sat op endnu.** Kortbetaling er afprøvet med falske svar, ikke
-  mod QuickPay. Det første rigtige testtræk vil bekræfte to ting, dokumentationen
-  ikke var klar om: at beløb er i øre, og hvordan svaret ser ud, når et kort godkendes.
+- **QuickPay er ikke sat op endnu.** Koden er gennemgået mod QuickPays
+  dokumentation (abonnementer, callbacks, testkort), og `tools/quickpay/proev-quickpay.php`
+  prøver nøgler og abonnementskaldene af. Det første rigtige testtræk (trin B ovenfor)
+  skal bekræfte tre ting, dokumentationen ikke er klar om: at beløb er i øre, at
+  `metadata.brand`/`last4` står på abonnementet efter godkendelse, og hvilke
+  operationer (`recurring`, `capture`) og `state` et træk ender med.
+- **CVR-nummeret mangler** i `FORENING_CVR` (`includes/forening.php`). Clearhaus
+  kræver det på `handelsbetingelser.php`.
+- **Betingelserne skal godkendes af bestyrelsen** — især teksten om fortrydelsesret
+  og tilbagebetaling (`includes/betingelser.php`). Ændres teksten væsentligt, så hæv
+  `BETINGELSER_VERSION`.
+- **Ingen forhåndsbesked før trækket.** Kortselskaberne anbefaler at give besked
+  nogle dage før et årligt træk. Kan laves som en mail fra kørslen ~7 dage før.
 - **`opret-medlemmer.php`** (gammel side til at oprette logins i bulk) virker stadig
   for bestyrelsen, men intet linker til den. Kan fjernes (laves om til viderestilling).
 - **`TODO.md`** har resten: SEO, billedstørrelser, robots.txt/sitemap m.m.

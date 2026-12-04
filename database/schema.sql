@@ -300,6 +300,8 @@ CREATE TABLE IF NOT EXISTS kontingent_aftale (
   aktiv_at DATETIME NULL DEFAULT NULL,
   afmeldt_at DATETIME NULL DEFAULT NULL,
   afmeldt_af VARCHAR(255) NOT NULL DEFAULT '',
+  betingelser_at DATETIME NULL DEFAULT NULL,
+  betingelser_version VARCHAR(20) NOT NULL DEFAULT '',
   PRIMARY KEY (id),
   UNIQUE KEY uniq_kaftale_qp (qp_id),
   KEY idx_kaftale_husstand (husstand, status)

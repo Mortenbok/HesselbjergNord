@@ -10,10 +10,23 @@
  *
  * Beløb er i øre (mindste enhed), som QuickPay forventer.
  *
- * Testkort (virker, når testtilstand er slået til i QuickPay Manager):
+ * Testkort (QuickPays "test appendix"). Testkort virker på en almindelig
+ * konto, så længe testtransaktioner ikke er slået fra under Settings →
+ * Integration i QuickPay Manager. Udløb og CVC må være hvad som helst.
  *   1000 0000 0000 0008  Visa, godkendt
- *   1000 0000 0000 0065  Visa, godkendt — men det årlige træk afvises
+ *   1000 0000 0000 0065  Visa, godkendt — men det årlige træk (recurring) afvises
+ *   1000 0000 0000 0032  Visa, godkendt — men capture afvises
  *   1000 0200 0000 0006  Dankort, godkendt
+ *   1000 0600 0000 0002  Visa/Dankort, godkendt
+ *
+ * Kald, der bruges:
+ *   POST /subscriptions                   opret kortaftale (order_id, currency, description)
+ *   PUT  /subscriptions/{id}/link         betalingsvindue (amount, urls, language) → url
+ *   POST /subscriptions/{id}/recurring    årets træk (amount, order_id, auto_capture)
+ *                                         + header QuickPay-Callback-Url
+ *   POST /subscriptions/{id}/cancel       luk kortaftale
+ *   GET  /subscriptions/{id}, /payments/{id}  opslag, når callbacken ikke er kommet
+ *   GET  /ping                            kun i tools/quickpay/proev-quickpay.php
  */
 
 const QP_API = 'https://api.quickpay.net';
@@ -109,8 +122,39 @@ function qp_kald(string $metode, string $sti, array $data = [], array $headers =
 }
 
 /**
+ * En header fra forespørgslen, fx qp_header('QuickPay-Checksum-Sha256').
+ *
+ * Normalt står den i $_SERVER som HTTP_QUICKPAY_CHECKSUM_SHA256. Kører PHP
+ * som CGI/FastCGI bag Apache, kan den i stedet hedde REDIRECT_HTTP_… (efter
+ * en omskrivning), eller kun være at finde i getallheaders(). Alle tre
+ * prøves, så callback og kontingentkørsel virker uanset opsætningen hos
+ * Simply.
+ */
+function qp_header(string $navn): string
+{
+    $noegle = 'HTTP_' . strtoupper(str_replace('-', '_', $navn));
+
+    foreach ([$noegle, 'REDIRECT_' . $noegle] as $n) {
+        if (isset($_SERVER[$n]) && $_SERVER[$n] !== '') {
+            return (string)$_SERVER[$n];
+        }
+    }
+
+    if (function_exists('getallheaders')) {
+        foreach ((array)getallheaders() as $k => $v) {
+            if (strcasecmp((string)$k, $navn) === 0) {
+                return (string)$v;
+            }
+        }
+    }
+
+    return '';
+}
+
+/**
  * Er callbacken ægte? QuickPay signerer hele den rå body med kontoens
- * private nøgle (HMAC-SHA256) i headeren QuickPay-Checksum-Sha256.
+ * private nøgle (HMAC-SHA256, hex) i headeren QuickPay-Checksum-Sha256.
+ * Det er kontoens private nøgle — IKKE API-nøglen.
  */
 function qp_callback_ok(string $body, string $checksum): bool
 {
@@ -142,8 +186,9 @@ function qp_kort_tekst(array $ressource): string
         return '';
     }
 
-    $navne = ['visa' => 'Visa', 'mastercard' => 'Mastercard', 'dankort' => 'Dankort',
-              'visa-dk' => 'Visa/Dankort', 'maestro' => 'Maestro', 'amex' => 'American Express'];
+    $navne = ['visa' => 'Visa', 'visa-electron' => 'Visa Electron', 'visa-dk' => 'Visa/Dankort',
+              'dankort' => 'Dankort', 'mastercard' => 'Mastercard', 'mastercard-debet' => 'Mastercard Debet',
+              'maestro' => 'Maestro', 'amex' => 'American Express', 'american-express' => 'American Express'];
     $maerke = $navne[strtolower($maerke)] ?? ucfirst($maerke);
 
     return trim($maerke . ($sidste !== '' ? ' •••• ' . $sidste : ''));

@@ -17,7 +17,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 $token = qp_config()['cron_token'];
-$sendt = (string)($_SERVER['HTTP_X_KONTINGENT_TOKEN'] ?? '');
+$sendt = qp_header('X-Kontingent-Token');
 
 if ($token === '' || !hash_equals($token, $sendt)) {
     http_response_code(403);

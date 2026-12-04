@@ -6,11 +6,17 @@
  *
  * Kortet skrives hos QuickPay, ikke her. Se includes/kontingent.php for
  * reglerne (én aftale pr. husstand, første træk på næste trækdato osv.).
+ *
+ * Før tilmelding (og skift af kort) skal medlemmet sætte flueben i
+ * betingelserne. Det tjekkes både i browseren (required) og her på
+ * serveren. Teksten står i includes/betingelser.php og vises også offentligt
+ * på handelsbetingelser.php.
  */
 
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/kontingent.php';
+require_once __DIR__ . '/includes/betingelser.php';
 
 auth_require('index.html');
 
@@ -27,8 +33,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fejl = 'Siden var udløbet. Prøv igen.';
     } elseif ($hus === null) {
         $fejl = 'Dit login er ikke knyttet til en adresse i foreningen.';
+    } elseif ($handling === 'tilmeld' && ($_POST['accepter'] ?? '') !== '1') {
+        $fejl = 'Sæt flueben ved betingelserne for automatisk kortbetaling for at fortsætte.';
     } elseif ($handling === 'tilmeld') {
-        $svar = kontingent_tilmeld($pdo, $hus, $user, admin_base_url());
+        $svar = kontingent_tilmeld($pdo, $hus, $user, admin_base_url(), BETINGELSER_VERSION);
 
         if ($svar['ok']) {
             header('Location: ' . $svar['url'], true, 303);
@@ -170,6 +178,11 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
   ol.trin li { margin-bottom: 6px; }
   .smaat { font-size: 0.85rem; color: rgba(255,255,255,0.65); }
   footer { position: relative; z-index: 1; text-align: center; padding: 10px 10px 30px; font-size: 0.85rem; color: rgba(255,255,255,0.8); }
+  footer a { color: rgba(255,255,255,0.85); }
+  label.accepter { display: flex; gap: 9px; align-items: flex-start; margin-top: 16px; line-height: 1.45; cursor: pointer; }
+  label.accepter input { margin-top: 4px; width: 17px; height: 17px; flex: none; }
+  label.accepter.lille { margin-top: 0; font-size: 0.85rem; flex-basis: 100%; }
+  <?php echo betingelser_css(); ?>
 </style>
 <link rel="stylesheet" href="mobile-nav.css">
 <script src="mobile-nav.js" defer></script>
@@ -234,8 +247,10 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
               næste træk <?php echo $e(kontingent_dato($foersteTraek)); ?></small>
           </div>
           <div class="knapper">
-            <form method="post" data-bekraeft="Tilmeld et andet kort? Det nuværende kort afmeldes, når det nye er godkendt.">
+            <form method="post" class="knapper" data-bekraeft="Tilmeld et andet kort? Det nuværende kort afmeldes, når det nye er godkendt.">
               <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+              <label class="accepter lille"><input type="checkbox" name="accepter" value="1" required>
+                <span>Jeg accepterer <a href="#betingelser">betingelserne</a> for automatisk kortbetaling</span></label>
               <button type="submit" name="handling" value="tilmeld" class="lille" <?php echo $aaben ? '' : 'disabled'; ?>>Skift kort</button>
             </form>
             <form method="post" data-bekraeft="Afmeld kortet? Så trækkes kontingentet ikke automatisk, og husstanden skal betale på anden vis.">
@@ -244,6 +259,7 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
             </form>
           </div>
         </div>
+        <?php echo betingelser_kortlogoer(); ?>
         <p class="smaat" style="margin-top:12px;">Ét kort dækker hele husstanden.
           Du får en kvittering på mail, hver gang kontingentet er trukket.</p>
 
@@ -259,9 +275,14 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
           <li><b>Der trækkes ingen penge nu.</b> Første gang trækkes kontingentet
             <?php echo $e(kontingent_dato($foersteTraek)); ?>, og derefter samme dato hvert år.</li>
         </ol>
-        <form method="post" style="margin-top:18px;">
+        <?php echo betingelser_kortlogoer(); ?>
+        <form method="post">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-          <button type="submit" name="handling" value="tilmeld" class="blaa" <?php echo $aaben ? '' : 'disabled'; ?>>
+          <label class="accepter"><input type="checkbox" name="accepter" value="1" required>
+            <span>Jeg accepterer <a href="#betingelser">betingelserne for automatisk kortbetaling</a>:
+              <?php echo $beloeb > 0 ? $e(kontingent_kr($beloeb)) : 'kontingentet'; ?> trækkes hvert år
+              den <?php echo $e(betingelser_traekdato_tekst(kontingent_traekdato($pdo))); ?>, til jeg afmelder kortet.</span></label>
+          <button type="submit" name="handling" value="tilmeld" class="blaa" style="margin-top:14px;" <?php echo $aaben ? '' : 'disabled'; ?>>
             Tilmeld kort for <?php echo $e($hus['adresse']); ?>
           </button>
         </form>
@@ -306,9 +327,17 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
         godkendt til at håndtere kortbetalinger. Foreningen ser kun korttype og
         de sidste fire cifre.</p>
     </div>
+
+    <div class="panel" id="betingelser">
+      <h2>Betingelser for kortbetaling</h2>
+      <?php echo betingelser_html($beloeb, kontingent_traekdato($pdo)); ?>
+      <p class="smaat" style="margin-top:10px;">Betingelserne kan også læses uden login på
+        <a href="handelsbetingelser.php">handelsbetingelser.php</a>.</p>
+    </div>
   </div>
 
-  <footer>&copy; <?php echo date('Y'); ?> Grundejerforeningen Hesselbjerg Nord</footer>
+  <footer>&copy; <?php echo date('Y'); ?> Grundejerforeningen Hesselbjerg Nord ·
+    <a href="handelsbetingelser.php">Betingelser for kortbetaling</a></footer>
 <script>
   document.addEventListener('submit', function (e) {
     var spoerg = e.target.getAttribute('data-bekraeft');

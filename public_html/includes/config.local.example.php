@@ -45,7 +45,9 @@ return [
     // QuickPay Manager → Indstillinger → Integration:
     //   quickpay_api_key      API-nøglen til en API-bruger med adgang til
     //                         abonnementer og betalinger
-    //   quickpay_private_key  kontoens private nøgle (tjekker callbacks)
+    //   quickpay_private_key  kontoens private nøgle (tjekker callbacks) — IKKE
+    //                         den samme som API-nøglen
+    // Prøv dem af med: php tools/quickpay/proev-quickpay.php
     'quickpay_api_key' => '',
     'quickpay_private_key' => '',
 

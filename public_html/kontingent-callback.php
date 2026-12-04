@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $body = (string)file_get_contents('php://input');
 
-if (!qp_callback_ok($body, (string)($_SERVER['HTTP_QUICKPAY_CHECKSUM_SHA256'] ?? ''))) {
+if (!qp_callback_ok($body, qp_header('QuickPay-Checksum-Sha256'))) {
     error_log('kontingent-callback: ugyldig signatur');
     http_response_code(403);
     exit('Ugyldig signatur');
@@ -34,7 +34,7 @@ if (!is_array($data)) {
     exit('Ugyldig JSON');
 }
 
-$type = (string)($data['type'] ?? ($_SERVER['HTTP_QUICKPAY_RESOURCE_TYPE'] ?? ''));
+$type = (string)($data['type'] ?? qp_header('QuickPay-Resource-Type'));
 
 try {
     if (strcasecmp($type, 'Subscription') === 0) {

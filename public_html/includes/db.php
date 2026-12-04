@@ -400,6 +400,16 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // Hvornår medlemmet accepterede betingelserne for kortbetaling, og
+    // hvilken version (indløseren kræver samtykke til automatisk træk).
+    $ka = $pdo->query('SHOW COLUMNS FROM kontingent_aftale')->fetchAll(PDO::FETCH_COLUMN, 0);
+
+    if (!in_array('betingelser_at', $ka, true)) {
+        $pdo->exec("ALTER TABLE kontingent_aftale
+            ADD COLUMN betingelser_at DATETIME NULL DEFAULT NULL AFTER afmeldt_af,
+            ADD COLUMN betingelser_version VARCHAR(20) NOT NULL DEFAULT '' AFTER betingelser_at");
+    }
+
     // kontingent_betaling — ét forsøg på at trække et års kontingent.
     // Et afvist forsøg bliver stående; et nyt forsøg får en ny række.
     $pdo->exec("

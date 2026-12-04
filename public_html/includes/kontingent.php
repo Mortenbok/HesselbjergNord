@@ -253,10 +253,12 @@ function kontingent_status(array $data, string $husstand): array
 /**
  * Opretter en kortaftale hos QuickPay og returnerer adressen på
  * betalingsvinduet, hvor medlemmet skriver sit kort. Der trækkes intet nu.
+ * $betingelser er versionen af de betingelser, medlemmet har accepteret
+ * (BETINGELSER_VERSION i includes/betingelser.php).
  *
  * Returnerer ['ok' => bool, 'url' => string, 'fejl' => string].
  */
-function kontingent_tilmeld(PDO $pdo, array $hus, array $bruger, string $base): array
+function kontingent_tilmeld(PDO $pdo, array $hus, array $bruger, string $base, string $betingelser): array
 {
     $beloeb = kontingent_beloeb($pdo);
 
@@ -268,12 +270,16 @@ function kontingent_tilmeld(PDO $pdo, array $hus, array $bruger, string $base): 
         return ['ok' => false, 'url' => '', 'fejl' => 'Bestyrelsen har ikke sat kontingentets størrelse endnu.'];
     }
 
+    // Medlemmet har sat flueben i betingelserne (tjekket på kontingent.php).
+    // Hvornår og hvilken version gemmes, så foreningen kan vise samtykket,
+    // hvis et træk bliver bestridt.
     $pdo->prepare(
-        'INSERT INTO kontingent_aftale (husstand, adresse, user_id, navn, mail)
-         VALUES (:h, :a, :u, :n, :m)'
+        'INSERT INTO kontingent_aftale (husstand, adresse, user_id, navn, mail, betingelser_at, betingelser_version)
+         VALUES (:h, :a, :u, :n, :m, NOW(), :v)'
     )->execute([
         ':h' => $hus['noegle'], ':a' => $hus['adresse'], ':u' => (int)$bruger['id'],
         ':n' => (string)$bruger['display_name'], ':m' => (string)$bruger['username'],
+        ':v' => $betingelser,
     ]);
     $id = (int)$pdo->lastInsertId();
     $ordre = kontingent_ordre_aftale($id);
@@ -336,7 +342,11 @@ function kontingent_opdater_aftale(PDO $pdo, array $sub): void
     $stmt->execute([':q' => $qpId]);
     $aftale = $stmt->fetch();
 
-    if (!$aftale || $aftale['status'] !== 'oprettet' || empty($sub['accepted'])) {
+    // Kortet er godkendt, når QuickPay melder accepted = true (state er så
+    // 'active'). Begge tjekkes, hvis det ene felt skulle mangle.
+    $godkendt = !empty($sub['accepted']) || ($sub['state'] ?? '') === 'active';
+
+    if (!$aftale || $aftale['status'] !== 'oprettet' || !$godkendt) {
         // Kortet skiftes ikke her, men brugeren kan have tilføjet et nyt på
         // samme aftale. Opdatér kun teksten.
         if ($aftale && $aftale['status'] === 'aktiv' && qp_kort_tekst($sub) !== '') {
@@ -581,7 +591,8 @@ function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string
         'amount' => $beloeb,
         'order_id' => kontingent_ordre_betaling($id),
         'auto_capture' => true,
-        'description' => 'Kontingent ' . $aar . ' — ' . $aftale['adresse'],
+        // Ikke 'description': den er kun dokumenteret på /subscriptions, og
+        // et ukendt felt kan give 400. Adressen står på selve abonnementet.
     ], ['QuickPay-Callback-Url: ' . $base . '/kontingent-callback.php']);
 
     if (!$svar['ok'] || empty($svar['data']['id'])) {
