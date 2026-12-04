@@ -113,12 +113,23 @@ function qp_kald(string $metode, string $sti, array $data = [], array $headers =
     $json = is_array($json) ? $json : [];
     $ok = $status >= 200 && $status < 300;
 
-    return [
-        'ok' => $ok,
-        'status' => $status,
-        'data' => $json,
-        'fejl' => $ok ? '' : 'QuickPay svarede ' . $status . ': ' . (string)($json['message'] ?? substr((string)$svar, 0, 200)),
-    ];
+    // Fejlsvar har altid message, errors og error_code. errors siger, hvilket
+    // felt der er galt (fx {"amount":["is required"]}) — tag det med i loggen.
+    $fejl = '';
+
+    if (!$ok) {
+        $fejl = 'QuickPay svarede ' . $status . ': ' . (string)($json['message'] ?? substr((string)$svar, 0, 200));
+
+        if (!empty($json['errors'])) {
+            $fejl .= ' ' . json_encode($json['errors'], JSON_UNESCAPED_UNICODE);
+        }
+
+        if (!empty($json['error_code'])) {
+            $fejl .= ' (kode ' . $json['error_code'] . ')';
+        }
+    }
+
+    return ['ok' => $ok, 'status' => $status, 'data' => $json, 'fejl' => $fejl];
 }
 
 /**

@@ -135,8 +135,10 @@ if ($udenAbonnement) {
         echo '   POST /subscriptions FEJLEDE: ', $sub['fejl'], "\n";
 
         if ($sub['status'] === 403) {
-            echo "   403: API-brugeren må ikke oprette abonnementer. Giv den adgang under\n";
-            echo "   Settings → Integration → API users → (brugeren) → Permissions.\n";
+            echo "   403: API-brugeren må ikke oprette abonnementer. Bruger du nøglen fra\n";
+            echo "   den indbyggede bruger \"Payment Window\"? Den er begrænset. Lav en ny\n";
+            echo "   API-bruger under Settings → Integration → API users, og giv den adgang\n";
+            echo "   til abonnementer og betalinger.\n";
         }
 
         exit(1);

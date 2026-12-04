@@ -10,9 +10,10 @@ Uden nøgler er kortbetaling slået fra, og siden siger "Kortbetaling åbner sna
 ## Sådan sættes det op
 
 1. I QuickPay Manager → **Settings → Integration**:
-   - Lav en **API-bruger** (API users) og giv den adgang til abonnementer
+   - Lav en **ny API-bruger** (API users) og giv den adgang til abonnementer
      (create, link, recurring, cancel, get) og betalinger (get). Kopiér dens
-     API-nøgle.
+     API-nøgle. Brug IKKE den indbyggede bruger **"Payment Window"** — den er
+     begrænset og kan hverken trække eller lukke abonnementer.
    - Kopiér kontoens **Private key**. Det er IKKE det samme som API-nøglen —
      den bruges kun til at tjekke, at callbacks kommer fra QuickPay.
    - Lad testtransaktioner være slået **til**, indtil prøven er færdig.
@@ -69,16 +70,33 @@ php -d curl.cainfo=C:\sti\til\cacert.pem tools/quickpay/proev-quickpay.php
 
 ## Testkort
 
-Testkort virker på en almindelig konto, så længe testtransaktioner er slået
-til. Udløb og CVC må være hvad som helst.
+QuickPay har ingen særskilt sandkasse. Testkort virker på den rigtige konto
+og blander sig ikke med rigtige betalinger, så længe testtransaktioner ikke
+er slået fra (Settings → Integration). Udløb og CVC må være hvad som helst,
+bare de ser gyldige ud. Kilde: <https://learn.quickpay.net/tech-talk/appendixes/test>.
 
 | Kort | Nummer | Resultat |
 |---|---|---|
 | Visa | `1000 0000 0000 0008` | Godkendt |
-| Visa | `1000 0000 0000 0065` | Godkendt ved tilmelding — det årlige træk afvises |
+| Visa | `1000 0000 0000 0016` | Afvist ved tilmelding |
+| Visa | `1000 0000 0000 0024` | Kortet er udløbet |
 | Visa | `1000 0000 0000 0032` | Godkendt — capture afvises |
+| Visa | `1000 0000 0000 0065` | Godkendt ved tilmelding — det årlige træk afvises |
+| Visa | `1000 0000 0000 0073` | Kræver 3-D Secure |
+| Mastercard | `1000 0100 0000 0007` | Godkendt |
+| Mastercard | `1000 0100 0000 0064` | Godkendt ved tilmelding — det årlige træk afvises |
 | Dankort | `1000 0200 0000 0006` | Godkendt |
 | Visa/Dankort | `1000 0600 0000 0002` | Godkendt |
+
+De andre kort følger samme mønster: de sidste cifre giver samme udfald
+(…0008/…0007 godkendt, …0065/…0064 træk afvist osv.).
+
+## Mere hjælp
+
+- Teknisk dokumentation: <https://learn.quickpay.net/tech-talk/>
+- Postman-samling til at prøve kaldene i hånden: se
+  <https://quickpay.net/integrations/quickpay-api/>
+- Support: support@quickpay.net, tlf. 77 34 86 42 (hverdage i dagtimerne)
 
 En aftale eller betaling med et testkort får `test = 1` i databasen og et
 lilla "test"-mærke på `kontingent.php`.
