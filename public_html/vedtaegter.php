@@ -339,6 +339,7 @@ $dagsorden = [
       <?php if (($user['role'] ?? '') === 'bestyrelse'): ?>
         <a href="besked.php">Beskeder</a>
         <a href="admin.php">Admin</a>
+        <a href="bogfoering.php">Regnskab</a>
       <?php endif; ?>
     </div>
     <div class="nav-account">

@@ -727,6 +727,7 @@ $e = static fn(?string $v): string => htmlspecialchars((string)$v, ENT_QUOTES, '
       <a href="kontingent.php" data-members-only hidden>Kontingent</a>
       <a href="besked.php" data-board-only hidden>Beskeder</a>
       <a href="admin.php" data-board-only hidden>Admin</a>
+      <a href="bogfoering.php" data-board-only hidden>Regnskab</a>
     </div>
     <div class="nav-account">
       <span class="nav-user" data-user-name hidden></span>

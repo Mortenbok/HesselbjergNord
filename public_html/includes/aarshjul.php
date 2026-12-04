@@ -682,6 +682,7 @@ function aarshjul_render_page(array $poster, ?array $user, array $message, int $
         <?php if ($canManage): ?>
           <a href="besked.php">Beskeder</a>
           <a href="admin.php">Admin</a>
+          <a href="bogfoering.php">Regnskab</a>
         <?php endif; ?>
       <?php endif; ?>
     </div>

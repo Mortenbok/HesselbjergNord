@@ -56,6 +56,7 @@ $allowedNext = [
     'kontingent.php',
     'besked.php',
     'admin.php',
+    'bogfoering.php',
     'beboer-ret.php',
     'beboer-import.php',
     'index.html',

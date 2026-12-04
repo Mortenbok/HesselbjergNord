@@ -529,6 +529,7 @@ $kAfviste = $kStmt->fetchAll();
       <a href="kontingent.php">Kontingent</a>
       <a href="besked.php">Beskeder</a>
       <a href="admin.php" class="active">Admin</a>
+      <a href="bogfoering.php">Regnskab</a>
     </div>
     <div class="nav-account">
       <span class="nav-user">Logget ind som <?php echo $e($user['display_name']); ?></span>

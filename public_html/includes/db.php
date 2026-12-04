@@ -446,6 +446,165 @@ try {
             ADD COLUMN registreret_af VARCHAR(255) NOT NULL DEFAULT '' AFTER kvittering_sendt");
     }
 
+    // ---- Regnskab (bogfoering.php, includes/regnskab.php) ----
+
+    // Hvem i bestyrelsen må bogføre (typisk kassereren). Resten kan se.
+    $uc = $pdo->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN, 0);
+
+    if (!in_array('bogholder', $uc, true)) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN bogholder TINYINT(1) NOT NULL DEFAULT 0 AFTER role');
+    }
+
+    // regnskab_beholdning — hvor pengene står: Bank og Clearhaus (kortbetalinger,
+    // der endnu ikke er udbetalt). rolle bruges af den automatiske bogføring.
+    // startsaldo er saldoen 1. januar i regnskabets startår (øre).
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_beholdning (
+            id INT NOT NULL AUTO_INCREMENT,
+            navn VARCHAR(100) NOT NULL,
+            rolle ENUM('bank', 'kort', 'andet') NOT NULL DEFAULT 'andet',
+            startsaldo BIGINT NOT NULL DEFAULT 0,
+            sortering INT NOT NULL DEFAULT 0,
+            aktiv TINYINT(1) NOT NULL DEFAULT 1,
+            PRIMARY KEY (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    if ((int)$pdo->query('SELECT COUNT(*) FROM regnskab_beholdning')->fetchColumn() === 0) {
+        $pdo->exec("INSERT INTO regnskab_beholdning (navn, rolle, sortering) VALUES
+            ('Bank', 'bank', 1), ('Clearhaus (kortbetalinger)', 'kort', 2)");
+    }
+
+    // regnskab_konto — kontoplanen. rolle markerer de konti, programmet selv
+    // bruger (kontingent fra QuickPay, gebyrer, renter, overførsler).
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_konto (
+            id INT NOT NULL AUTO_INCREMENT,
+            nr INT NOT NULL,
+            navn VARCHAR(100) NOT NULL,
+            type ENUM('indtaegt', 'udgift', 'overfoersel') NOT NULL,
+            rolle VARCHAR(20) NOT NULL DEFAULT '',
+            aktiv TINYINT(1) NOT NULL DEFAULT 1,
+            PRIMARY KEY (id),
+            UNIQUE KEY uniq_rkonto_nr (nr)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    if ((int)$pdo->query('SELECT COUNT(*) FROM regnskab_konto')->fetchColumn() === 0) {
+        $pdo->exec("INSERT INTO regnskab_konto (nr, navn, type, rolle) VALUES
+            (1000, 'Kontingent', 'indtaegt', 'kontingent'),
+            (1100, 'Renteindtægter', 'indtaegt', 'renter'),
+            (1900, 'Andre indtægter', 'indtaegt', ''),
+            (2000, 'Vejvedligeholdelse', 'udgift', ''),
+            (2100, 'Fællesarealer og grønne områder', 'udgift', ''),
+            (2200, 'Forsikringer', 'udgift', ''),
+            (2300, 'Generalforsamling og møder', 'udgift', ''),
+            (2400, 'Hjemmeside, SMS og IT', 'udgift', ''),
+            (2500, 'Gebyrer (bank og kortbetaling)', 'udgift', 'gebyr'),
+            (2600, 'Kontor, porto og tryk', 'udgift', ''),
+            (2700, 'Hjertestarter', 'udgift', ''),
+            (2900, 'Andre udgifter', 'udgift', ''),
+            (9000, 'Overførsel mellem beholdninger', 'overfoersel', 'overfoersel')");
+    }
+
+    // regnskab_post — kassebogen. Én række pr. bevægelse på én beholdning;
+    // en overførsel er to rækker (modpost_id peger på hinanden). Beløb i øre
+    // med fortegn: + ind, − ud. Intet slettes: en fejl annulleres.
+    // kilde_ref er unik, så en kortbetaling eller banklinje aldrig bogføres to gange.
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_post (
+            id INT NOT NULL AUTO_INCREMENT,
+            aar SMALLINT NOT NULL,
+            bilag_nr INT NOT NULL,
+            dato DATE NOT NULL,
+            tekst VARCHAR(255) NOT NULL,
+            beloeb BIGINT NOT NULL,
+            konto_id INT NOT NULL,
+            beholdning_id INT NOT NULL,
+            kilde ENUM('manuel', 'kontingent', 'bank') NOT NULL DEFAULT 'manuel',
+            kilde_ref VARCHAR(64) NULL DEFAULT NULL,
+            modpost_id INT NULL DEFAULT NULL,
+            oprettet_af VARCHAR(255) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            aendret_af VARCHAR(255) NOT NULL DEFAULT '',
+            aendret_at DATETIME NULL DEFAULT NULL,
+            annulleret_at DATETIME NULL DEFAULT NULL,
+            annulleret_af VARCHAR(255) NOT NULL DEFAULT '',
+            PRIMARY KEY (id),
+            UNIQUE KEY uniq_rpost_kilde (kilde_ref),
+            KEY idx_rpost_aar (aar, bilag_nr),
+            KEY idx_rpost_dato (dato),
+            KEY idx_rpost_konto (konto_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // regnskab_bilag — kvitteringer og fakturaer. Filerne ligger i uploads/bilag/.
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_bilag (
+            id INT NOT NULL AUTO_INCREMENT,
+            post_id INT NOT NULL,
+            file_name VARCHAR(255) NOT NULL,
+            original_name VARCHAR(255) NOT NULL DEFAULT '',
+            mime_type VARCHAR(64) NOT NULL,
+            stoerrelse INT NOT NULL DEFAULT 0,
+            uploaded_by VARCHAR(255) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_rbilag_post (post_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // regnskab_budget — det budget, generalforsamlingen har vedtaget (øre, positivt).
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_budget (
+            aar SMALLINT NOT NULL,
+            konto_id INT NOT NULL,
+            beloeb BIGINT NOT NULL,
+            updated_by VARCHAR(255) NOT NULL DEFAULT '',
+            updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (aar, konto_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // regnskab_bank — linjer fra bankens CSV-udtræk, før og efter de er
+    // konteret. hash gør, at et overlappende udtræk ikke giver dubletter.
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_bank (
+            id INT NOT NULL AUTO_INCREMENT,
+            beholdning_id INT NOT NULL,
+            dato DATE NOT NULL,
+            tekst VARCHAR(255) NOT NULL,
+            beloeb BIGINT NOT NULL,
+            saldo BIGINT NULL DEFAULT NULL,
+            hash CHAR(64) NOT NULL,
+            status ENUM('ny', 'bogfoert', 'sprunget') NOT NULL DEFAULT 'ny',
+            post_id INT NULL DEFAULT NULL,
+            importeret_af VARCHAR(255) NOT NULL DEFAULT '',
+            importeret_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            behandlet_af VARCHAR(255) NOT NULL DEFAULT '',
+            behandlet_at DATETIME NULL DEFAULT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY uniq_rbank_hash (hash),
+            KEY idx_rbank_status (status, dato),
+            KEY idx_rbank_post (post_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // regnskab_log — hvem gjorde hvad hvornår. Til revisor og til at kunne
+    // se, hvad der er rettet.
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_log (
+            id INT NOT NULL AUTO_INCREMENT,
+            post_id INT NULL DEFAULT NULL,
+            hvem VARCHAR(255) NOT NULL DEFAULT '',
+            handling VARCHAR(40) NOT NULL,
+            detaljer TEXT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_rlog_post (post_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
     // ejertjek — ejernavnene fra OIS, hentet én gang om måneden af
     // ejertjek.php. Én række pr. husstand; se includes/ejertjek.php.
     $pdo->exec("

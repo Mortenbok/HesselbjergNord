@@ -106,6 +106,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `forening.php` | Foreningens navn, CVR, adresse, mail og telefon (til betingelserne) |
 | `betingelser.php` | Betingelser for kortbetaling og kortmærker (inline-SVG) — samme tekst på to sider |
 | `kontingent.php` | Kontingent: kortaftaler, årligt træk, bankbetalinger, status |
+| `regnskab.php` | Regnskabet: kassebog, bilag, bankudtræk (CSV), budget, årsregnskab |
 
 ---
 
@@ -141,6 +142,8 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `beboer-ret.php` | Ret/opret én person; send login; husstandens kontingent |
 | `besked.php` | Send SMS og mail til beboerne; sendte beskeder grupperet pr. kanal og måned |
 | `beboer-import.php` | Læg bestyrelsens regneark ind i kartoteket (filen uploades — aldrig i git) |
+| `bogfoering.php` | Regnskab: poster, banklinjer, årsregnskab, budget, indstillinger. Kun bogholderen bogfører |
+| `bilag.php` | Viser et regnskabsbilag (kvittering/faktura) — kun for bestyrelsen |
 
 ### Ejendomsmæglere (kræver personligt link)
 
@@ -266,6 +269,42 @@ grøn (en fra kartoteket står som ejer) eller rød (ingen gør). Se `tools/bfe/
 Callbacks tjekkes med HMAC-SHA256 og kontoens private nøgle. Uden gyldig
 signatur sker der intet. Uden QuickPay-nøgler er kortbetaling slået fra, og
 siden siger "Kortbetaling åbner snart".
+
+### Regnskab (`bogfoering.php`)
+
+En enkel kassebog til regnskabsprotokollen (vedtægternes § 5). Regnskabsåret er
+kalenderåret (§ 10). Hele bestyrelsen kan se alt; kun **bogholdere**
+(`users.bogholder = 1`, typisk kassereren) kan bogføre. Er der ingen bogholder,
+kan et bestyrelsesmedlem tage rollen på siden; derefter gives den videre under
+*Indstillinger*.
+
+- **Beholdninger** er der, hvor pengene står: *Bank* og *Clearhaus
+  (kortbetalinger)* — penge, kortene er trukket for, men som endnu ikke er
+  udbetalt. Hver har en startsaldo pr. 1. januar i startåret.
+- **Postering** = dato, tekst, beløb (+ ind / − ud), konto og beholdning. Får et
+  bilagsnummer pr. år (`2027-14`). Kvitteringer (PDF/foto, højst 10 MB) lægges
+  på og ligger i `uploads/bilag/` — de vises kun gennem `bilag.php`.
+- **Overførsel** mellem beholdninger (fx Clearhaus' udbetaling til banken) giver
+  to rækker med samme bilagsnummer og tæller ikke i resultatet.
+- **Kontingent med kort bogføres af sig selv**, når siden åbnes: hver betalt
+  kortbetaling (ikke test) bliver én indtægt på *Clearhaus*. Når Clearhaus
+  udbetaler, bogføres banklinjen som *Overførsel ↔ Clearhaus*, og deres gebyr
+  som udgift på Clearhaus. Kontingent betalt via bank bogføres **ikke**
+  automatisk — det kommer med bankudtrækket, så det ikke tælles to gange.
+- **Bankudtræk**: CSV fra netbanken. Siden gætter kolonnerne (dato, tekst, beløb,
+  saldo), viser et eksempel og husker valget. Linjer, der er læst før, springes
+  over (hash), så udtræk må overlappe. Hver linje får et kontoforslag ud fra
+  tidligere linjer med samme tekst. Bankens saldo afstemmes mod regnskabet.
+- **Fejl slettes aldrig** — en postering annulleres (står med en streg over).
+  Manuelle poster kan rettes; poster fra bank/kort kun i tekst og konto. Alt
+  skrives i `regnskab_log`.
+- **Årsregnskab**: resultatopgørelse med budget og sidste år, status
+  (beholdninger 1/1 og 31/12) og kontrol af, at formue + resultat stemmer. Kan
+  printes/gemmes som PDF til generalforsamlingen. CSV-udtræk til revisor.
+- **Budget** pr. konto med forbrug og procent; kan udfyldes fra sidste års budget
+  eller regnskab.
+- **Lukning af år**: når generalforsamlingen har godkendt regnskabet, lukkes året.
+  Derefter kan intet med dato i året ændres. Kan åbnes igen (skrives i loggen).
 
 ### Beskeder, mails og dokumenter
 
@@ -537,6 +576,11 @@ Alle tabeller er beskrevet i `database/schema.sql` og oprettes af `includes/db.p
 | `indstillinger` | Kontingentets beløb (øre) og trækdato |
 | `kontingent_aftale` | Kortaftaler hos QuickPay — én aktiv pr. husstand |
 | `kontingent_betaling` | Hvert træk/hver bankbetaling pr. husstand og år |
+| `regnskab_beholdning`, `regnskab_konto` | Regnskabets beholdninger (bank, Clearhaus) og kontoplan |
+| `regnskab_post` | Kassebogen — én række pr. bevægelse; `kilde_ref` er unik, så intet bogføres to gange |
+| `regnskab_bilag` | Kvitteringer pr. postering (filerne ligger i `uploads/bilag/`) |
+| `regnskab_bank` | Linjer fra bankudtræk; status ny/bogført/sprunget over |
+| `regnskab_budget`, `regnskab_log` | Budget pr. år og konto; hvem gjorde hvad |
 
 Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
 
@@ -557,6 +601,9 @@ Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
   `BETINGELSER_VERSION`.
 - **Ingen forhåndsbesked før trækket.** Kortselskaberne anbefaler at give besked
   nogle dage før et årligt træk. Kan laves som en mail fra kørslen ~7 dage før.
+- **Regnskabet skal sættes i gang**: kassereren gør sig til bogholder, sætter
+  startår og startsaldi (bankens saldo 1. januar) og tjekker kontoplanen. Bankens
+  CSV-format er kun prøvet med eksempler — tjek gættet ved første indlæsning.
 - **`opret-medlemmer.php`** (gammel side til at oprette logins i bulk) virker stadig
   for bestyrelsen, men intet linker til den. Kan fjernes (laves om til viderestilling).
 - **`TODO.md`** har resten: SEO, billedstørrelser, robots.txt/sitemap m.m.
