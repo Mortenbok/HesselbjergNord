@@ -467,3 +467,23 @@ CREATE TABLE IF NOT EXISTS regnskab_log (
   PRIMARY KEY (id),
   KEY idx_rlog_post (post_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- regnskab_historik_aar + regnskab_historik: godkendte årsregnskaber fra før
+-- kassebogen (år før startåret), skrevet af fra det reviderede regnskab.
+-- status er JSON: {"aktiver": [[tekst, øre], …], "gaeld": [[tekst, øre], …],
+-- "formue_primo": øre}. beloeb pr. konto som i regnskabet (udgifter positive).
+CREATE TABLE IF NOT EXISTS regnskab_historik_aar (
+  aar SMALLINT NOT NULL,
+  status TEXT NULL,
+  note VARCHAR(255) NOT NULL DEFAULT '',
+  indlaest_af VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (aar)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS regnskab_historik (
+  aar SMALLINT NOT NULL,
+  konto_id INT NOT NULL,
+  beloeb BIGINT NOT NULL,
+  PRIMARY KEY (aar, konto_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

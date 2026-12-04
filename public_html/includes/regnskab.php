@@ -715,8 +715,8 @@ function regnskab_gem_budget(PDO $pdo, int $aar, array $beloeb, string $hvem): v
  */
 function regnskab_aarsregnskab(PDO $pdo, int $aar): array
 {
-    $faktisk = regnskab_sum_pr_konto($pdo, $aar);
-    $sidste = regnskab_sum_pr_konto($pdo, $aar - 1);
+    $faktisk = regnskab_konto_tal($pdo, $aar);
+    $sidste = regnskab_konto_tal($pdo, $aar - 1);
     $budget = regnskab_budget($pdo, $aar);
     $konti = [];
     $sum = ['indtaegter' => 0, 'udgifter' => 0, 'b_ind' => 0, 'b_ud' => 0, 's_ind' => 0, 's_ud' => 0];
@@ -726,11 +726,8 @@ function regnskab_aarsregnskab(PDO $pdo, int $aar): array
             continue;
         }
 
-        // Udgifter vises som positive tal; en tilbagebetaling på en
-        // udgiftskonto gør den mindre.
-        $fortegn = $k['type'] === 'udgift' ? -1 : 1;
-        $k['faktisk'] = $fortegn * ($faktisk[$id] ?? 0);
-        $k['sidste_aar'] = $fortegn * ($sidste[$id] ?? 0);
+        $k['faktisk'] = $faktisk[$id] ?? 0;
+        $k['sidste_aar'] = $sidste[$id] ?? 0;
         $k['budget'] = $budget[$id] ?? null;
 
         if (!$k['aktiv'] && $k['faktisk'] === 0 && $k['sidste_aar'] === 0 && $k['budget'] === null) {
@@ -758,7 +755,67 @@ function regnskab_aarsregnskab(PDO $pdo, int $aar): array
         'sidste_resultat' => $sum['s_ind'] - $sum['s_ud'],
         'primo' => regnskab_saldi($pdo, ($aar - 1) . '-12-31'),
         'ultimo' => regnskab_saldi($pdo, $aar . '-12-31'),
+        'historik' => regnskab_historik($pdo, $aar),
     ];
+}
+
+/**
+ * Tallene pr. konto, som de står i årsregnskabet (udgifter positive; et
+ * negativt tal betyder modsat retning, fx en tilbagebetaling). År før
+ * startåret kommer fra det reviderede regnskab, resten fra kassebogen.
+ */
+function regnskab_konto_tal(PDO $pdo, int $aar): array
+{
+    if ($aar < regnskab_startaar($pdo)) {
+        $stmt = $pdo->prepare('SELECT konto_id, beloeb FROM regnskab_historik WHERE aar = :a');
+        $stmt->execute([':a' => $aar]);
+
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    $konti = regnskab_konti($pdo);
+    $ud = [];
+
+    foreach (regnskab_sum_pr_konto($pdo, $aar) as $id => $s) {
+        $ud[$id] = (($konti[$id]['type'] ?? '') === 'udgift' ? -1 : 1) * $s;
+    }
+
+    return $ud;
+}
+
+/**
+ * Et godkendt år fra før kassebogen: ['aar', 'note', 'aktiver' => [[tekst, øre]],
+ * 'gaeld' => [[tekst, øre]], 'formue_primo' => øre] — eller null.
+ */
+function regnskab_historik(PDO $pdo, int $aar): ?array
+{
+    if ($aar >= regnskab_startaar($pdo)) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare('SELECT * FROM regnskab_historik_aar WHERE aar = :a');
+    $stmt->execute([':a' => $aar]);
+    $r = $stmt->fetch();
+
+    if (!$r) {
+        return null;
+    }
+
+    $s = json_decode((string)$r['status'], true) ?: [];
+
+    return [
+        'aar' => $aar,
+        'note' => (string)$r['note'],
+        'aktiver' => (array)($s['aktiver'] ?? []),
+        'gaeld' => (array)($s['gaeld'] ?? []),
+        'formue_primo' => (int)($s['formue_primo'] ?? 0),
+    ];
+}
+
+/** År med et godkendt regnskab fra før kassebogen. */
+function regnskab_historik_aar(PDO $pdo): array
+{
+    return array_map('intval', $pdo->query('SELECT aar FROM regnskab_historik_aar ORDER BY aar')->fetchAll(PDO::FETCH_COLUMN));
 }
 
 /**
@@ -788,13 +845,15 @@ function regnskab_afstemning(PDO $pdo, string $tilDato): array
     return $ud;
 }
 
-/** Hvilke år findes der posteringer i (plus startåret og i år)? Nyeste først. */
+/** År med posteringer (plus startåret, i år og godkendte år fra før kassebogen). Nyeste først. */
 function regnskab_aar(PDO $pdo): array
 {
+    $start = regnskab_startaar($pdo);
     $aar = array_map('intval', $pdo->query('SELECT DISTINCT aar FROM regnskab_post')->fetchAll(PDO::FETCH_COLUMN));
     $aar[] = (int)date('Y');
-    $aar[] = regnskab_startaar($pdo);
-    $aar = array_values(array_unique(array_filter($aar, static fn($a) => $a >= regnskab_startaar($pdo))));
+    $aar[] = $start;
+    $aar = array_filter($aar, static fn($a) => $a >= $start);
+    $aar = array_values(array_unique(array_merge($aar, array_filter(regnskab_historik_aar($pdo), static fn($a) => $a < $start))));
     rsort($aar);
 
     return $aar;

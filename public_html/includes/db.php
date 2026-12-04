@@ -605,6 +605,31 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // regnskab_historik_aar + regnskab_historik — godkendte årsregnskaber fra
+    // før kassebogen her (år før startåret), skrevet af fra det reviderede
+    // regnskab. Bruges som "sidste år" og kan vises som årsregnskab.
+    // status er JSON: {"aktiver": [[tekst, øre], …], "gaeld": [[tekst, øre], …],
+    // "formue_primo": øre}. beloeb pr. konto er som i regnskabet (udgifter positive).
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_historik_aar (
+            aar SMALLINT NOT NULL,
+            status TEXT NULL,
+            note VARCHAR(255) NOT NULL DEFAULT '',
+            indlaest_af VARCHAR(255) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (aar)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS regnskab_historik (
+            aar SMALLINT NOT NULL,
+            konto_id INT NOT NULL,
+            beloeb BIGINT NOT NULL,
+            PRIMARY KEY (aar, konto_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
     // ejertjek — ejernavnene fra OIS, hentet én gang om måneden af
     // ejertjek.php. Én række pr. husstand; se includes/ejertjek.php.
     $pdo->exec("

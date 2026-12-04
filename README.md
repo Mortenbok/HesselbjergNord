@@ -303,6 +303,11 @@ kan et bestyrelsesmedlem tage rollen på siden; derefter gives den videre under
   printes/gemmes som PDF til generalforsamlingen. CSV-udtræk til revisor.
 - **Budget** pr. konto med forbrug og procent; kan udfyldes fra sidste års budget
   eller regnskab.
+- **År før kassebogen** (før startåret) er skrevet af fra de reviderede
+  regnskaber: tal pr. konto (`regnskab_historik`) og status (`regnskab_historik_aar`).
+  De vises under *Årsregnskab*, kan ikke rettes og bruges som "sidste år".
+  2023–2025 er indlæst; kassebogen starter 1. januar 2026 med bankernes saldi
+  31. december 2025 som startsaldi.
 - **Lukning af år**: når generalforsamlingen har godkendt regnskabet, lukkes året.
   Derefter kan intet med dato i året ændres. Kan åbnes igen (skrives i loggen).
 
@@ -581,6 +586,7 @@ Alle tabeller er beskrevet i `database/schema.sql` og oprettes af `includes/db.p
 | `regnskab_bilag` | Kvitteringer pr. postering (filerne ligger i `uploads/bilag/`) |
 | `regnskab_bank` | Linjer fra bankudtræk; status ny/bogført/sprunget over |
 | `regnskab_budget`, `regnskab_log` | Budget pr. år og konto; hvem gjorde hvad |
+| `regnskab_historik`, `regnskab_historik_aar` | Godkendte regnskaber fra før kassebogen (tal pr. konto og status) |
 
 Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
 
@@ -601,9 +607,9 @@ Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
   `BETINGELSER_VERSION`.
 - **Ingen forhåndsbesked før trækket.** Kortselskaberne anbefaler at give besked
   nogle dage før et årligt træk. Kan laves som en mail fra kørslen ~7 dage før.
-- **Regnskabet skal sættes i gang**: kassereren gør sig til bogholder, sætter
-  startår og startsaldi (bankens saldo 1. januar) og tjekker kontoplanen. Bankens
-  CSV-format er kun prøvet med eksempler — tjek gættet ved første indlæsning.
+- **2026 mangler i kassebogen**: startsaldi og kontoplan er på plads, men årets
+  bevægelser skal ind (bankudtræk for begge konti). Bankens CSV-format er kun
+  prøvet med eksempler — tjek gættet ved første indlæsning.
 - **`opret-medlemmer.php`** (gammel side til at oprette logins i bulk) virker stadig
   for bestyrelsen, men intet linker til den. Kan fjernes (laves om til viderestilling).
 - **`TODO.md`** har resten: SEO, billedstørrelser, robots.txt/sitemap m.m.

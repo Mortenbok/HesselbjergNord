@@ -350,6 +350,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $tilbage('', 'Startåret skal ligge mellem 2000 og i år, og før den første postering.');
             }
 
+            $historik = regnskab_historik_aar($pdo);
+
+            if ($historik !== [] && $ny <= max($historik)) {
+                $tilbage('', 'Regnskabet for ' . max($historik) . ' er indlæst fra det reviderede regnskab. Startåret skal ligge efter.');
+            }
+
             regnskab_gem_indstilling($pdo, 'regnskab_startaar', (string)$ny, $hvem);
             regnskab_log($pdo, null, $hvem, 'startaar', ['aar' => $ny]);
             $tilbage('Regnskabet starter nu i ' . $ny . '.');
@@ -447,7 +453,8 @@ $konti = regnskab_konti($pdo);
 $beholdninger = regnskab_beholdninger($pdo);
 $aktiveBeholdninger = regnskab_beholdninger($pdo, true);
 $lukketTil = regnskab_lukket_til($pdo);
-$aarLukket = $aar <= $lukketTil;
+$foerStart = $aar < regnskab_startaar($pdo);   // år fra før kassebogen: kun det reviderede regnskab
+$aarLukket = $aar <= $lukketTil || $foerStart;
 $bankNye = regnskab_bank_nye($pdo);
 $idag = date('Y-m-d');
 $saldiNu = regnskab_saldi($pdo, $idag);
@@ -805,6 +812,9 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
           </div>
         </form>
       </div>
+    <?php elseif ($foerStart): ?>
+      <div class="besked info"><?php echo $aar; ?> ligger før kassebogen her. Der er ingen posteringer — kun det reviderede
+        regnskab, som står under <a href="bogfoering.php?vis=aarsregnskab&amp;aar=<?php echo $aar; ?>">Årsregnskab</a>.</div>
     <?php elseif ($aarLukket): ?>
       <div class="besked info"><?php echo $aar; ?> er lukket og kan kun ses.</div>
     <?php endif; ?>
@@ -1038,10 +1048,12 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
     $afst = regnskab_afstemning($pdo, $aar . '-12-31');
     $sumPrimo = array_sum($r['primo']);
     $sumUltimo = array_sum($r['ultimo']);
-    $raekke = static function (array $k) use ($e, $kr): string {
+    $hist = $r['historik'];
+    $visBudget = $hist === null;
+    $raekke = static function (array $k) use ($e, $kr, $visBudget): string {
         return '<tr><td class="nr">' . $e($k['nr']) . '</td><td>' . $e($k['navn']) . '</td>'
             . '<td class="tal-celle">' . $e($kr($k['faktisk'])) . '</td>'
-            . '<td class="tal-celle">' . ($k['budget'] !== null ? $e($kr($k['budget'])) : '') . '</td>'
+            . ($visBudget ? '<td class="tal-celle">' . ($k['budget'] !== null ? $e($kr($k['budget'])) : '') . '</td>' : '')
             . '<td class="tal-celle">' . ($k['sidste_aar'] !== 0 ? $e($kr($k['sidste_aar'])) : '') . '</td></tr>';
     };
 ?>
@@ -1050,7 +1062,8 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
         <div>
           <h2 style="font-size:1.5rem;">Årsregnskab <?php echo $aar; ?></h2>
           <p class="smaat"><?php echo $e(FORENING_NAVN); ?> · 1. januar – 31. december <?php echo $aar; ?>
-            <?php echo $aarLukket ? '· godkendt og lukket' : ($aar >= (int)date('Y') ? '· foreløbigt (året er ikke slut)' : '· ikke lukket endnu'); ?></p>
+            <?php echo $hist ? '· revideret regnskab' : ($aarLukket ? '· godkendt og lukket' : ($aar >= (int)date('Y') ? '· foreløbigt (året er ikke slut)' : '· ikke lukket endnu')); ?></p>
+          <?php if ($hist && $hist['note'] !== ''): ?><p class="smaat"><?php echo $e($hist['note']); ?></p><?php endif; ?>
         </div>
         <form method="get" class="handlinger ikke-print" style="margin:0;">
           <input type="hidden" name="vis" value="aarsregnskab">
@@ -1064,23 +1077,57 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
       <h3>Resultatopgørelse</h3>
       <div class="tabel-rum">
         <table>
-          <thead><tr><th>Konto</th><th></th><th class="tal-celle">Regnskab <?php echo $aar; ?></th><th class="tal-celle">Budget <?php echo $aar; ?></th><th class="tal-celle">Regnskab <?php echo $aar - 1; ?></th></tr></thead>
+          <thead><tr><th>Konto</th><th></th><th class="tal-celle">Regnskab <?php echo $aar; ?></th><?php if ($visBudget): ?><th class="tal-celle">Budget <?php echo $aar; ?></th><?php endif; ?><th class="tal-celle">Regnskab <?php echo $aar - 1; ?></th></tr></thead>
           <tbody>
-            <tr><td colspan="5"><b>Indtægter</b></td></tr>
+            <tr><td colspan="<?php echo $visBudget ? 5 : 4; ?>"><b>Indtægter</b></td></tr>
             <?php foreach ($r['konti'] as $k) { if ($k['type'] === 'indtaegt') { echo $raekke($k); } } ?>
             <tr class="delsum"><td></td><td>Indtægter i alt</td><td class="tal-celle"><?php echo $e($kr($r['indtaegter'])); ?></td>
-              <td class="tal-celle"><?php echo $e($kr($r['budget_indtaegter'])); ?></td><td class="tal-celle"><?php echo $e($kr($r['sidste_indtaegter'])); ?></td></tr>
-            <tr><td colspan="5" style="padding-top:16px;"><b>Udgifter</b></td></tr>
+              <?php if ($visBudget): ?><td class="tal-celle"><?php echo $e($kr($r['budget_indtaegter'])); ?></td><?php endif; ?><td class="tal-celle"><?php echo $e($kr($r['sidste_indtaegter'])); ?></td></tr>
+            <tr><td colspan="<?php echo $visBudget ? 5 : 4; ?>" style="padding-top:16px;"><b>Udgifter</b></td></tr>
             <?php foreach ($r['konti'] as $k) { if ($k['type'] === 'udgift') { echo $raekke($k); } } ?>
             <tr class="delsum"><td></td><td>Udgifter i alt</td><td class="tal-celle"><?php echo $e($kr($r['udgifter'])); ?></td>
-              <td class="tal-celle"><?php echo $e($kr($r['budget_udgifter'])); ?></td><td class="tal-celle"><?php echo $e($kr($r['sidste_udgifter'])); ?></td></tr>
+              <?php if ($visBudget): ?><td class="tal-celle"><?php echo $e($kr($r['budget_udgifter'])); ?></td><?php endif; ?><td class="tal-celle"><?php echo $e($kr($r['sidste_udgifter'])); ?></td></tr>
             <tr class="sum"><td></td><td>Årets resultat <?php echo $r['resultat'] >= 0 ? '(overskud)' : '(underskud)'; ?></td>
               <td class="tal-celle <?php echo $r['resultat'] < 0 ? 'neg' : ''; ?>"><?php echo $e($kr($r['resultat'])); ?></td>
-              <td class="tal-celle"><?php echo $e($kr($r['budget_resultat'])); ?></td><td class="tal-celle"><?php echo $e($kr($r['sidste_resultat'])); ?></td></tr>
+              <?php if ($visBudget): ?><td class="tal-celle"><?php echo $e($kr($r['budget_resultat'])); ?></td><?php endif; ?><td class="tal-celle"><?php echo $e($kr($r['sidste_resultat'])); ?></td></tr>
           </tbody>
         </table>
       </div>
 
+      <?php if ($hist): /* --- Status fra det reviderede regnskab --- */
+          $sumAktiver = array_sum(array_map(static fn($l) => (int)$l[1], $hist['aktiver']));
+          $formueUltimo = $hist['formue_primo'] + $r['resultat'];
+          $sumPassiver = $formueUltimo + array_sum(array_map(static fn($l) => (int)$l[1], $hist['gaeld']));
+      ?>
+      <h3>Status pr. 31. december <?php echo $aar; ?></h3>
+      <?php if ($hist['aktiver'] === []): ?>
+      <p class="smaat">Kun resultatopgørelsen er indlæst for <?php echo $aar; ?> — status findes i det reviderede regnskab.</p>
+      <?php else: ?>
+      <div class="tabel-rum">
+        <table>
+          <tbody>
+            <tr><td colspan="2"><b>Aktiver</b></td></tr>
+            <?php foreach ($hist['aktiver'] as $l): ?>
+              <tr><td><?php echo $e($l[0]); ?></td><td class="tal-celle"><?php echo $e($kr((int)$l[1])); ?></td></tr>
+            <?php endforeach; ?>
+            <tr class="delsum"><td>Aktiver i alt</td><td class="tal-celle"><?php echo $e($kr($sumAktiver)); ?></td></tr>
+            <tr><td colspan="2" style="padding-top:16px;"><b>Passiver</b></td></tr>
+            <tr><td>Formue 1. januar <?php echo $aar; ?></td><td class="tal-celle"><?php echo $e($kr($hist['formue_primo'])); ?></td></tr>
+            <tr><td>Årets resultat</td><td class="tal-celle"><?php echo $e($kr($r['resultat'])); ?></td></tr>
+            <tr class="delsum"><td>Formue 31. december <?php echo $aar; ?></td><td class="tal-celle"><?php echo $e($kr($formueUltimo)); ?></td></tr>
+            <?php foreach ($hist['gaeld'] as $l): ?>
+              <tr><td><?php echo $e($l[0]); ?></td><td class="tal-celle"><?php echo $e($kr((int)$l[1])); ?></td></tr>
+            <?php endforeach; ?>
+            <tr class="sum"><td>Passiver i alt</td><td class="tal-celle"><?php echo $e($kr($sumPassiver)); ?></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="smaat" style="margin-top:8px;"><?php echo $sumAktiver === $sumPassiver
+          ? 'Aktiver og passiver stemmer ✓'
+          : 'Aktiver og passiver stemmer ikke — forskel ' . $e($kr($sumAktiver - $sumPassiver)); ?>
+        · Tallene er skrevet af fra det reviderede regnskab. Kassebogen her starter i <?php echo regnskab_startaar($pdo); ?>.</p>
+      <?php endif; ?>
+      <?php else: ?>
       <h3>Status — likvide beholdninger</h3>
       <div class="tabel-rum">
         <table>
@@ -1101,6 +1148,7 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
         <p class="smaat">Afstemt mod banken <?php echo $e(regnskab_dato($a['dato'])); ?> (<?php echo $e($beholdninger[$bid]['navn'] ?? ''); ?>):
           <?php echo $a['forskel'] === 0 ? 'stemmer ✓' : 'forskel ' . $e($kr($a['forskel'])); ?></p>
       <?php endforeach; ?>
+      <?php endif; ?>
 
       <div class="underskrift">
         <div>Kasserer · dato</div>
