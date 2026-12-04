@@ -666,60 +666,19 @@ function regnskab_sum_pr_konto(PDO $pdo, int $aar): array
     return $ud;
 }
 
-/** Budget pr. konto (øre, positive tal for både indtægter og udgifter). */
-function regnskab_budget(PDO $pdo, int $aar): array
-{
-    $stmt = $pdo->prepare('SELECT konto_id, beloeb FROM regnskab_budget WHERE aar = :a');
-    $stmt->execute([':a' => $aar]);
-    $ud = [];
-
-    foreach ($stmt->fetchAll() as $r) {
-        $ud[(int)$r['konto_id']] = (int)$r['beloeb'];
-    }
-
-    return $ud;
-}
-
-/** Gemmer årets budget. $beloeb: konto_id => øre (positivt). Tomme felter fjernes. */
-function regnskab_gem_budget(PDO $pdo, int $aar, array $beloeb, string $hvem): void
-{
-    $pdo->beginTransaction();
-
-    try {
-        $slet = $pdo->prepare('DELETE FROM regnskab_budget WHERE aar = :a AND konto_id = :k');
-        $gem = $pdo->prepare(
-            'INSERT INTO regnskab_budget (aar, konto_id, beloeb, updated_by) VALUES (:a, :k, :b, :h)
-             ON DUPLICATE KEY UPDATE beloeb = VALUES(beloeb), updated_by = VALUES(updated_by)'
-        );
-
-        foreach ($beloeb as $k => $b) {
-            $b === null
-                ? $slet->execute([':a' => $aar, ':k' => (int)$k])
-                : $gem->execute([':a' => $aar, ':k' => (int)$k, ':b' => abs((int)$b), ':h' => mb_substr($hvem, 0, 255)]);
-        }
-
-        regnskab_log($pdo, null, $hvem, 'budget', ['aar' => $aar]);
-        $pdo->commit();
-    } catch (Throwable $t) {
-        $pdo->rollBack();
-        throw $t;
-    }
-}
-
 /**
  * Alt til årsregnskabet for et år:
- *   konti      [id => konto + 'faktisk', 'budget', 'sidste_aar'] (positive tal
+ *   konti      [id => konto + 'faktisk', 'sidste_aar'] (positive tal
  *              for begge typer; et negativt tal betyder modsat retning)
- *   indtaegter, udgifter, resultat (faktisk), budget_resultat, sidste_resultat
+ *   indtaegter, udgifter, resultat (faktisk), sidste_resultat
  *   primo, ultimo   [beholdning_id => øre]
  */
 function regnskab_aarsregnskab(PDO $pdo, int $aar): array
 {
     $faktisk = regnskab_konto_tal($pdo, $aar);
     $sidste = regnskab_konto_tal($pdo, $aar - 1);
-    $budget = regnskab_budget($pdo, $aar);
     $konti = [];
-    $sum = ['indtaegter' => 0, 'udgifter' => 0, 'b_ind' => 0, 'b_ud' => 0, 's_ind' => 0, 's_ud' => 0];
+    $sum = ['indtaegter' => 0, 'udgifter' => 0, 's_ind' => 0, 's_ud' => 0];
 
     foreach (regnskab_konti($pdo) as $id => $k) {
         if ($k['type'] === 'overfoersel') {
@@ -728,16 +687,14 @@ function regnskab_aarsregnskab(PDO $pdo, int $aar): array
 
         $k['faktisk'] = $faktisk[$id] ?? 0;
         $k['sidste_aar'] = $sidste[$id] ?? 0;
-        $k['budget'] = $budget[$id] ?? null;
 
-        if (!$k['aktiv'] && $k['faktisk'] === 0 && $k['sidste_aar'] === 0 && $k['budget'] === null) {
+        if (!$k['aktiv'] && $k['faktisk'] === 0 && $k['sidste_aar'] === 0) {
             continue;
         }
 
         $konti[$id] = $k;
         $i = $k['type'] === 'indtaegt';
         $sum[$i ? 'indtaegter' : 'udgifter'] += $k['faktisk'];
-        $sum[$i ? 'b_ind' : 'b_ud'] += (int)$k['budget'];
         $sum[$i ? 's_ind' : 's_ud'] += $k['sidste_aar'];
     }
 
@@ -747,9 +704,6 @@ function regnskab_aarsregnskab(PDO $pdo, int $aar): array
         'indtaegter' => $sum['indtaegter'],
         'udgifter' => $sum['udgifter'],
         'resultat' => $sum['indtaegter'] - $sum['udgifter'],
-        'budget_indtaegter' => $sum['b_ind'],
-        'budget_udgifter' => $sum['b_ud'],
-        'budget_resultat' => $sum['b_ind'] - $sum['b_ud'],
         'sidste_indtaegter' => $sum['s_ind'],
         'sidste_udgifter' => $sum['s_ud'],
         'sidste_resultat' => $sum['s_ind'] - $sum['s_ud'],

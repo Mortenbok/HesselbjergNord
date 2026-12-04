@@ -6,7 +6,6 @@
  *   ?vis=poster        posteringer i et år (+ ny postering)        [standard]
  *   ?vis=bank          bankudtræk: indlæs CSV og kontér linjerne
  *   ?vis=aarsregnskab  resultatopgørelse og status til generalforsamlingen
- *   ?vis=budget        budget og forbrug pr. konto
  *   ?vis=indstillinger kontoplan, beholdninger, bogholdere, lukning af år, log
  *   ?post=ID           én postering: bilag, ret, annullér
  *   ?eksport=csv&aar=  årets posteringer som CSV
@@ -37,7 +36,7 @@ if (regnskab_indstilling($pdo, 'regnskab_startaar') === '') {
 }
 
 $visninger = ['poster' => 'Poster', 'bank' => 'Banklinjer', 'aarsregnskab' => 'Årsregnskab',
-              'budget' => 'Budget', 'indstillinger' => 'Indstillinger'];
+              'indstillinger' => 'Indstillinger'];
 $vis = (string)($_GET['vis'] ?? $_POST['vis'] ?? 'poster');
 $vis = isset($visninger[$vis]) ? $vis : 'poster';
 $alleAar = regnskab_aar($pdo);
@@ -257,37 +256,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $tilbage(($bogfoert || $sprunget) ? $bogfoert . ' bogført, ' . $sprunget . ' sprunget over.' : '',
                 $fejl ? implode(' ', array_slice($fejl, 0, 5)) : ($bogfoert || $sprunget ? '' : 'Vælg Bogfør eller Spring over ud for en linje.'));
-
-        case 'budget-gem':
-            $tal = [];
-
-            foreach ((array)($_POST['budget'] ?? []) as $k => $v) {
-                $v = trim((string)$v);
-                $b = $v === '' ? null : regnskab_parse_beloeb($v);
-
-                if ($v !== '' && $b === null) {
-                    $tilbage('', 'Kunne ikke læse beløbet "' . $v . '". Skriv fx 25.000 eller 25.000,00.');
-                }
-
-                $tal[(int)$k] = $b;
-            }
-
-            regnskab_gem_budget($pdo, $aar, $tal, $hvem);
-            $tilbage('Budgettet for ' . $aar . ' er gemt.');
-
-        case 'budget-kopier':
-            $fra = (string)($_POST['fra'] ?? '');
-            $kilde = $fra === 'faktisk'
-                ? array_map(static fn($k) => $k['faktisk'], regnskab_aarsregnskab($pdo, $aar - 1)['konti'])
-                : regnskab_budget($pdo, $aar - 1);
-            $kilde = array_filter($kilde, static fn($v) => (int)$v !== 0);
-
-            if ($kilde === []) {
-                $tilbage('', 'Der er intet ' . ($fra === 'faktisk' ? 'regnskab' : 'budget') . ' for ' . ($aar - 1) . ' at kopiere.');
-            }
-
-            regnskab_gem_budget($pdo, $aar, $kilde, $hvem);
-            $tilbage('Budgettet er udfyldt fra ' . ($fra === 'faktisk' ? 'regnskabet' : 'budgettet') . ' for ' . ($aar - 1) . '. Ret det til, og gem.');
 
         case 'konto-opret':
             $fejl = regnskab_opret_konto($pdo, (int)($_POST['nr'] ?? 0), (string)($_POST['navn'] ?? ''),
@@ -1049,11 +1017,9 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
     $sumPrimo = array_sum($r['primo']);
     $sumUltimo = array_sum($r['ultimo']);
     $hist = $r['historik'];
-    $visBudget = $hist === null;
-    $raekke = static function (array $k) use ($e, $kr, $visBudget): string {
+    $raekke = static function (array $k) use ($e, $kr): string {
         return '<tr><td class="nr">' . $e($k['nr']) . '</td><td>' . $e($k['navn']) . '</td>'
             . '<td class="tal-celle">' . $e($kr($k['faktisk'])) . '</td>'
-            . ($visBudget ? '<td class="tal-celle">' . ($k['budget'] !== null ? $e($kr($k['budget'])) : '') . '</td>' : '')
             . '<td class="tal-celle">' . ($k['sidste_aar'] !== 0 ? $e($kr($k['sidste_aar'])) : '') . '</td></tr>';
     };
 ?>
@@ -1077,19 +1043,19 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
       <h3>Resultatopgørelse</h3>
       <div class="tabel-rum">
         <table>
-          <thead><tr><th>Konto</th><th></th><th class="tal-celle">Regnskab <?php echo $aar; ?></th><?php if ($visBudget): ?><th class="tal-celle">Budget <?php echo $aar; ?></th><?php endif; ?><th class="tal-celle">Regnskab <?php echo $aar - 1; ?></th></tr></thead>
+          <thead><tr><th>Konto</th><th></th><th class="tal-celle">Regnskab <?php echo $aar; ?></th><th class="tal-celle">Regnskab <?php echo $aar - 1; ?></th></tr></thead>
           <tbody>
-            <tr><td colspan="<?php echo $visBudget ? 5 : 4; ?>"><b>Indtægter</b></td></tr>
+            <tr><td colspan="4"><b>Indtægter</b></td></tr>
             <?php foreach ($r['konti'] as $k) { if ($k['type'] === 'indtaegt') { echo $raekke($k); } } ?>
             <tr class="delsum"><td></td><td>Indtægter i alt</td><td class="tal-celle"><?php echo $e($kr($r['indtaegter'])); ?></td>
-              <?php if ($visBudget): ?><td class="tal-celle"><?php echo $e($kr($r['budget_indtaegter'])); ?></td><?php endif; ?><td class="tal-celle"><?php echo $e($kr($r['sidste_indtaegter'])); ?></td></tr>
-            <tr><td colspan="<?php echo $visBudget ? 5 : 4; ?>" style="padding-top:16px;"><b>Udgifter</b></td></tr>
+              <td class="tal-celle"><?php echo $e($kr($r['sidste_indtaegter'])); ?></td></tr>
+            <tr><td colspan="4" style="padding-top:16px;"><b>Udgifter</b></td></tr>
             <?php foreach ($r['konti'] as $k) { if ($k['type'] === 'udgift') { echo $raekke($k); } } ?>
             <tr class="delsum"><td></td><td>Udgifter i alt</td><td class="tal-celle"><?php echo $e($kr($r['udgifter'])); ?></td>
-              <?php if ($visBudget): ?><td class="tal-celle"><?php echo $e($kr($r['budget_udgifter'])); ?></td><?php endif; ?><td class="tal-celle"><?php echo $e($kr($r['sidste_udgifter'])); ?></td></tr>
+              <td class="tal-celle"><?php echo $e($kr($r['sidste_udgifter'])); ?></td></tr>
             <tr class="sum"><td></td><td>Årets resultat <?php echo $r['resultat'] >= 0 ? '(overskud)' : '(underskud)'; ?></td>
               <td class="tal-celle <?php echo $r['resultat'] < 0 ? 'neg' : ''; ?>"><?php echo $e($kr($r['resultat'])); ?></td>
-              <?php if ($visBudget): ?><td class="tal-celle"><?php echo $e($kr($r['budget_resultat'])); ?></td><?php endif; ?><td class="tal-celle"><?php echo $e($kr($r['sidste_resultat'])); ?></td></tr>
+              <td class="tal-celle"><?php echo $e($kr($r['sidste_resultat'])); ?></td></tr>
           </tbody>
         </table>
       </div>
@@ -1154,62 +1120,6 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
         <div>Kasserer · dato</div>
         <div>Revisor · dato</div>
       </div>
-    </div>
-
-<?php elseif ($vis === 'budget'): /* ================= Budget ================= */
-    $r = regnskab_aarsregnskab($pdo, $aar);
-    $budgetAar = array_values(array_unique(array_merge([(int)date('Y') + 1], $alleAar)));
-    rsort($budgetAar);
-    $kanRetteBudget = $kanRette && !$aarLukket;
-?>
-    <div class="panel">
-      <div class="top">
-        <div>
-          <h2>Budget <?php echo $aar; ?></h2>
-          <p class="smaat">Skriv det budget, generalforsamlingen har vedtaget. "Brugt" er regnskabet indtil nu.</p>
-        </div>
-        <form method="get" class="handlinger" style="margin:0;">
-          <input type="hidden" name="vis" value="budget">
-          <select name="aar" onchange="this.form.submit()" style="width:auto;">
-            <?php foreach ($budgetAar as $a): ?><option <?php echo $a === $aar ? 'selected' : ''; ?>><?php echo $a; ?></option><?php endforeach; ?>
-          </select>
-        </form>
-      </div>
-      <form method="post">
-        <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-        <input type="hidden" name="vis" value="budget">
-        <input type="hidden" name="aar" value="<?php echo $aar; ?>">
-        <div class="tabel-rum">
-          <table>
-            <thead><tr><th>Konto</th><th></th><th class="tal-celle">Budget (kr.)</th><th class="tal-celle">Brugt / indtjent</th><th class="tal-celle">Rest</th><th class="tal-celle">%</th></tr></thead>
-            <tbody>
-              <?php foreach (['indtaegt' => 'Indtægter', 'udgift' => 'Udgifter'] as $type => $overskrift): ?>
-                <tr><td colspan="6"><b><?php echo $overskrift; ?></b></td></tr>
-                <?php foreach ($r['konti'] as $kid => $k): if ($k['type'] !== $type || (!$k['aktiv'] && $k['budget'] === null)) { continue; }
-                    $pct = $k['budget'] ? (int)round(100 * $k['faktisk'] / $k['budget']) : null; ?>
-                  <tr>
-                    <td class="nr"><?php echo $e($k['nr']); ?></td><td><?php echo $e($k['navn']); ?></td>
-                    <td class="tal-celle"><input type="text" class="beloeb" name="budget[<?php echo $kid; ?>]" style="max-width:140px;"
-                      value="<?php echo $k['budget'] !== null ? $e(number_format($k['budget'] / 100, 2, ',', '.')) : ''; ?>" <?php echo $kanRetteBudget ? '' : 'disabled'; ?>></td>
-                    <td class="tal-celle"><?php echo $e($kr($k['faktisk'])); ?></td>
-                    <td class="tal-celle <?php echo $k['budget'] !== null && $k['budget'] - $k['faktisk'] < 0 && $type === 'udgift' ? 'neg' : ''; ?>"><?php echo $k['budget'] !== null ? $e($kr($k['budget'] - $k['faktisk'])) : ''; ?></td>
-                    <td class="tal-celle <?php echo $pct !== null && $pct > 100 && $type === 'udgift' ? 'neg' : ''; ?>"><?php echo $pct !== null ? $pct . ' %' : ''; ?></td>
-                  </tr>
-                <?php endforeach; ?>
-              <?php endforeach; ?>
-              <tr class="sum"><td></td><td>Resultat</td><td class="tal-celle"><?php echo $e($kr($r['budget_resultat'])); ?></td><td class="tal-celle"><?php echo $e($kr($r['resultat'])); ?></td><td></td><td></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <?php if ($kanRetteBudget): ?>
-          <div class="handlinger">
-            <button type="submit" name="handling" value="budget-gem" class="blaa">Gem budget</button>
-            <button type="submit" name="handling" value="budget-kopier" formnovalidate onclick="this.form.fra.value='budget'" data-kopier>Udfyld fra budget <?php echo $aar - 1; ?></button>
-            <button type="submit" name="handling" value="budget-kopier" formnovalidate onclick="this.form.fra.value='faktisk'" data-kopier>Udfyld fra regnskab <?php echo $aar - 1; ?></button>
-            <input type="hidden" name="fra" value="">
-          </div>
-        <?php endif; ?>
-      </form>
     </div>
 
 <?php else: /* ================= Indstillinger ================= */

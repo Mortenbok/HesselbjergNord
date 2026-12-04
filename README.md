@@ -106,7 +106,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `forening.php` | Foreningens navn, CVR, adresse, mail og telefon (til betingelserne) |
 | `betingelser.php` | Betingelser for kortbetaling og kortmærker (inline-SVG) — samme tekst på to sider |
 | `kontingent.php` | Kontingent: kortaftaler, årligt træk, bankbetalinger, status |
-| `regnskab.php` | Regnskabet: kassebog, bilag, bankudtræk (CSV), budget, årsregnskab |
+| `regnskab.php` | Regnskabet: kassebog, bilag, bankudtræk (CSV), årsregnskab |
 
 ---
 
@@ -142,7 +142,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `beboer-ret.php` | Ret/opret én person; send login; husstandens kontingent |
 | `besked.php` | Send SMS og mail til beboerne; sendte beskeder grupperet pr. kanal og måned |
 | `beboer-import.php` | Læg bestyrelsens regneark ind i kartoteket (filen uploades — aldrig i git) |
-| `bogfoering.php` | Regnskab: poster, banklinjer, årsregnskab, budget, indstillinger. Kun bogholderen bogfører |
+| `bogfoering.php` | Regnskab: poster, banklinjer, årsregnskab, indstillinger. Kun bogholderen bogfører |
 | `bilag.php` | Viser et regnskabsbilag (kvittering/faktura) — kun for bestyrelsen |
 
 ### Ejendomsmæglere (kræver personligt link)
@@ -298,11 +298,9 @@ kan et bestyrelsesmedlem tage rollen på siden; derefter gives den videre under
 - **Fejl slettes aldrig** — en postering annulleres (står med en streg over).
   Manuelle poster kan rettes; poster fra bank/kort kun i tekst og konto. Alt
   skrives i `regnskab_log`.
-- **Årsregnskab**: resultatopgørelse med budget og sidste år, status
+- **Årsregnskab**: resultatopgørelse med sidste år, status
   (beholdninger 1/1 og 31/12) og kontrol af, at formue + resultat stemmer. Kan
   printes/gemmes som PDF til generalforsamlingen. CSV-udtræk til revisor.
-- **Budget** pr. konto med forbrug og procent; kan udfyldes fra sidste års budget
-  eller regnskab.
 - **År før kassebogen** (før startåret) er skrevet af fra de reviderede
   regnskaber: tal pr. konto (`regnskab_historik`) og status (`regnskab_historik_aar`).
   De vises under *Årsregnskab*, kan ikke rettes og bruges som "sidste år".
@@ -585,7 +583,7 @@ Alle tabeller er beskrevet i `database/schema.sql` og oprettes af `includes/db.p
 | `regnskab_post` | Kassebogen — én række pr. bevægelse; `kilde_ref` er unik, så intet bogføres to gange |
 | `regnskab_bilag` | Kvitteringer pr. postering (filerne ligger i `uploads/bilag/`) |
 | `regnskab_bank` | Linjer fra bankudtræk; status ny/bogført/sprunget over |
-| `regnskab_budget`, `regnskab_log` | Budget pr. år og konto; hvem gjorde hvad |
+| `regnskab_log` | Hvem gjorde hvad (`regnskab_budget` er ikke i brug) |
 | `regnskab_historik`, `regnskab_historik_aar` | Godkendte regnskaber fra før kassebogen (tal pr. konto og status) |
 
 Beløb gemmes i **øre** (125000 = 1.250,00 kr.).

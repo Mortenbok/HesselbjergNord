@@ -554,7 +554,8 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
-    // regnskab_budget — det budget, generalforsamlingen har vedtaget (øre, positivt).
+    // regnskab_budget — ikke i brug (budgettet blev taget ud af regnskabet igen).
+    // Tabellen bliver stående, for databasen sletter aldrig noget.
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS regnskab_budget (
             aar SMALLINT NOT NULL,

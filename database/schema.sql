@@ -425,7 +425,7 @@ CREATE TABLE IF NOT EXISTS regnskab_bilag (
   KEY idx_rbilag_post (post_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- regnskab_budget: budgettet, generalforsamlingen har vedtaget (øre, positivt).
+-- regnskab_budget: ikke i brug (budgettet blev taget ud af regnskabet igen).
 CREATE TABLE IF NOT EXISTS regnskab_budget (
   aar SMALLINT NOT NULL,
   konto_id INT NOT NULL,
