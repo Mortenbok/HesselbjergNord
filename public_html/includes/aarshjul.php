@@ -38,6 +38,7 @@ const AARSHJUL_BEREGNINGER = [
     '' => 'Ingen — datoen skrives i hånden',
     'sidste_loerdag_august' => 'Sidste lørdag i august',
     'loerdag_foer_palmesoendag' => 'Lørdagen inden palmesøndag (følger påsken)',
+    'loerdag_uge_42' => 'Lørdag i uge 42',
 ];
 
 /** Kun bestyrelsen kan rette i årshjulet. */
@@ -89,6 +90,8 @@ function aarshjul_beregnet_dato(string $beregning, int $aar): string
     } elseif ($beregning === 'loerdag_foer_palmesoendag') {
         // Palmesøndag er ugen før påskedag; lørdagen inden er dagen før det.
         $ts = strtotime('-8 days', aarshjul_paaskedag($aar));
+    } elseif ($beregning === 'loerdag_uge_42') {
+        $ts = (new DateTimeImmutable())->setISODate($aar, 42, 6)->setTime(12, 0)->getTimestamp();
     } else {
         return '';
     }
@@ -109,6 +112,10 @@ function aarshjul_beregnet_maaned(string $beregning, int $aar): ?int
 
     if ($beregning === 'loerdag_foer_palmesoendag') {
         return (int)date('n', strtotime('-8 days', aarshjul_paaskedag($aar)));
+    }
+
+    if ($beregning === 'loerdag_uge_42') {
+        return (int)(new DateTimeImmutable())->setISODate($aar, 42, 6)->format('n');
     }
 
     return null;

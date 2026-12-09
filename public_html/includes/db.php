@@ -73,7 +73,7 @@ try {
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS documents (
             id INT NOT NULL AUTO_INCREMENT,
-            category ENUM('dagsorden', 'referat', 'regnskab') NOT NULL,
+            category ENUM('dagsorden', 'referat', 'regnskab', 'bestyrelse') NOT NULL,
             doc_year SMALLINT NOT NULL,
             title VARCHAR(255) NOT NULL,
             file_name VARCHAR(255) NOT NULL,
@@ -108,6 +108,13 @@ try {
 
         $pdo->exec("ALTER TABLE documents MODIFY category
             ENUM('dagsorden', 'referat', 'regnskab') NOT NULL");
+        $docCategory = $pdo->query("SHOW COLUMNS FROM documents LIKE 'category'")->fetch();
+    }
+
+    // Mappen "Bestyrelsesmøder" (kun for medlemmer) — ENUM'en udvides, rækkerne røres ikke.
+    if ($docCategory && strpos($docCategory['Type'], "'bestyrelse'") === false) {
+        $pdo->exec("ALTER TABLE documents MODIFY category
+            ENUM('dagsorden', 'referat', 'regnskab', 'bestyrelse') NOT NULL");
     }
 
     // Brugere hører til en adresse, så et adgangskort kan se, om kontoen

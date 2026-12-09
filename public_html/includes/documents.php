@@ -2,7 +2,8 @@
 /**
  * Dokumentarkivet bag login — hele indholdet på generalforsamling.php.
  *
- * Arkivet har tre mapper: Dagsorden, Referat og Regnskab. De lå før på to
+ * Arkivet har fire mapper: Dagsorden, Referat, Regnskab og Bestyrelsesmøder
+ * (den sidste kun for medlemmer). De tre første lå før på to
  * sider (generalforsamling.php og regnskab.php); nu er der én side med tre
  * mapper, og regnskab.php sender blot videre hertil.
  *
@@ -36,7 +37,19 @@ const DOCUMENT_FOLDERS = [
         'pladsholder' => 'Årsregnskab',
         'tom' => 'Der ligger endnu ingen regnskaber i mappen.',
     ],
+    'bestyrelse' => [
+        'navn' => 'Bestyrelsesmøder',
+        'intro' => 'Referater fra bestyrelsens møder. Kun for medlemmer — ejendomsmæglere kan ikke se mappen.',
+        'pladsholder' => 'Referat af bestyrelsesmøde',
+        'tom' => 'Der ligger endnu ingen referater fra bestyrelsesmøder i mappen.',
+    ],
 ];
+
+/**
+ * Mapper, kun medlemmer må se. Ejendomsmæglere med et link (maegler.php)
+ * kan hverken se dem eller hente filerne i dem — dokument.php tjekker det.
+ */
+const DOCUMENT_KUN_MEDLEMMER = ['bestyrelse'];
 
 /** Største tilladte filstørrelse (PHP's egen upload_max_filesize kan være lavere). */
 const DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
@@ -786,7 +799,7 @@ function documents_render_page(array $arkiv, array $user, array $message): void
   (function () {
     'use strict';
 
-    // Uden JavaScript står alle tre mapper under hinanden, og siden virker
+    // Uden JavaScript står alle mapperne under hinanden, og siden virker
     // fint — derfor skjules de først her.
     var knapper = document.querySelectorAll('.mappe-knap');
     var mapper = document.querySelectorAll('.mappe');

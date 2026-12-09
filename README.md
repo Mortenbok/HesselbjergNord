@@ -130,7 +130,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | Side | Indhold |
 |---|---|
 | `vedtaegter.php` | Vedtægterne som tekst + underskrevet PDF |
-| `generalforsamling.php` | Arkiv: dagsorden, referat, regnskab |
+| `generalforsamling.php` | Arkiv: dagsorden, referat, regnskab og bestyrelsesmøder (den sidste kun for medlemmer — ikke for ejendomsmæglere) |
 | `medlemsfotos.php` | Medlemmernes billeder — alle kan lægge op |
 | `kontingent.php` | Tilmeld husstandens kort, se betalinger, skift/afmeld kort |
 

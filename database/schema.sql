@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS member_photos (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS documents (
   id INT NOT NULL AUTO_INCREMENT,
-  category ENUM('dagsorden', 'referat', 'regnskab') NOT NULL,
+  category ENUM('dagsorden', 'referat', 'regnskab', 'bestyrelse') NOT NULL,
   doc_year SMALLINT NOT NULL,
   title VARCHAR(255) NOT NULL,
   file_name VARCHAR(255) NOT NULL,

@@ -26,13 +26,20 @@ if (!$id) {
     exit;
 }
 
-$stmt = $pdo->prepare('SELECT file_name, original_name, mime_type FROM documents WHERE id = :id LIMIT 1');
+$stmt = $pdo->prepare('SELECT category, file_name, original_name, mime_type FROM documents WHERE id = :id LIMIT 1');
 $stmt->execute([':id' => $id]);
 $document = $stmt->fetch();
 
 if (!$document) {
     http_response_code(404);
     exit;
+}
+
+// Bestyrelsens referater er kun for medlemmer — ikke for ejendomsmæglere.
+if (in_array($document['category'], DOCUMENT_KUN_MEDLEMMER, true) && !auth_check()) {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('Kun for medlemmer.');
 }
 
 // basename() sikrer, at et manipuleret filnavn i databasen ikke kan pege

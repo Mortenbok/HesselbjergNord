@@ -1,7 +1,7 @@
 <?php
 /**
- * Generalforsamling — arkivet bag login med mapperne Dagsorden, Referat og
- * Regnskab. Al logik og HTML ligger i includes/documents.php.
+ * Generalforsamling — arkivet bag login med mapperne Dagsorden, Referat,
+ * Regnskab og Bestyrelsesmøder. Al logik og HTML ligger i includes/documents.php.
  *
  * Regnskab havde før sin egen side; regnskab.php sender nu videre hertil.
  */
