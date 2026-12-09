@@ -19,4 +19,5 @@ auth_start_session();
 $user = auth_user();
 $message = aarshjul_handle_post($pdo, $user);
 
-aarshjul_render_page(aarshjul_list($pdo), $user, $message, (int)date('Y'));
+$poster = aarshjul_list($pdo);
+aarshjul_render_page($poster, $user, $message, aarshjul_visningsaar($poster));

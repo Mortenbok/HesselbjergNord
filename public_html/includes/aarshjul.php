@@ -6,10 +6,13 @@
  * når de er logget ind. Derfor ligger indholdet i databasen og ikke i HTML:
  * så skal der ikke FTP eller git til for at flytte en dato.
  *
- * To datoer regnes ud af sig selv hvert år og skal aldrig rettes:
- *   - generalforsamlingen, sidste lørdag i august
- *   - arbejdsdagen, lørdagen inden palmesøndag (følger påsken)
- * En post får dem ved at sætte feltet 'beregning'.
+ * Nogle datoer regnes ud af sig selv hvert år og skal aldrig rettes
+ * (feltet 'beregning'):
+ *   - sidste lørdag i august (generalforsamlingen og augustmødet)
+ *   - lørdagen inden palmesøndag (arbejdsdag og forårsmøde, følger påsken)
+ *   - lørdag i uge 42 (efterårsmødet)
+ * Siden viser det kommende år: når årets sidste udregnede dato er passeret,
+ * skifter den til næste år — se aarshjul_visningsaar().
  */
 
 /** Kategorierne i årshjulet. Nøglen er værdien i databasen. */
@@ -85,40 +88,55 @@ function aarshjul_paaskedag(int $aar): int
  */
 function aarshjul_beregnet_dato(string $beregning, int $aar): string
 {
+    $ts = aarshjul_beregnet_ts($beregning, $aar);
+
+    return $ts === null ? '' : 'lørdag den ' . (int)date('j', $ts) . '. ' . AARSHJUL_MAANEDER[(int)date('n', $ts)];
+}
+
+/** Den udregnede dato som tidsstempel (kl. 12) — eller null uden beregning. */
+function aarshjul_beregnet_ts(string $beregning, int $aar): ?int
+{
     if ($beregning === 'sidste_loerdag_august') {
-        $ts = strtotime('last saturday of august ' . $aar);
+        $ts = strtotime('last saturday of august ' . $aar . ' 12:00');
     } elseif ($beregning === 'loerdag_foer_palmesoendag') {
         // Palmesøndag er ugen før påskedag; lørdagen inden er dagen før det.
         $ts = strtotime('-8 days', aarshjul_paaskedag($aar));
     } elseif ($beregning === 'loerdag_uge_42') {
         $ts = (new DateTimeImmutable())->setISODate($aar, 42, 6)->setTime(12, 0)->getTimestamp();
     } else {
-        return '';
+        return null;
     }
 
-    if ($ts === false) {
-        return '';
-    }
-
-    return 'lørdag den ' . (int)date('j', $ts) . '. ' . AARSHJUL_MAANEDER[(int)date('n', $ts)];
+    return $ts === false ? null : $ts;
 }
 
 /** Måneden, en beregnet dato falder i — så hjulet viser den rigtige plads. */
 function aarshjul_beregnet_maaned(string $beregning, int $aar): ?int
 {
-    if ($beregning === 'sidste_loerdag_august') {
-        return 8;
+    $ts = aarshjul_beregnet_ts($beregning, $aar);
+
+    return $ts === null ? null : (int)date('n', $ts);
+}
+
+/**
+ * Det år, siden skal vise: i år — eller næste år, når årets sidste
+ * udregnede dato er passeret. Så står der aldrig datoer, der er forbi.
+ */
+function aarshjul_visningsaar(array $poster, ?int $nu = null): int
+{
+    $nu ??= time();
+    $aar = (int)date('Y', $nu);
+    $sidste = null;
+
+    foreach ($poster as $kategori) {
+        foreach ($kategori as $post) {
+            $ts = aarshjul_beregnet_ts((string)$post['beregning'], $aar);
+            $sidste = $ts !== null && ($sidste === null || $ts > $sidste) ? $ts : $sidste;
+        }
     }
 
-    if ($beregning === 'loerdag_foer_palmesoendag') {
-        return (int)date('n', strtotime('-8 days', aarshjul_paaskedag($aar)));
-    }
-
-    if ($beregning === 'loerdag_uge_42') {
-        return (int)(new DateTimeImmutable())->setISODate($aar, 42, 6)->format('n');
-    }
-
-    return null;
+    // Dagen er med: mødet står der stadig om aftenen.
+    return $sidste !== null && $nu > strtotime('tomorrow', $sidste) ? $aar + 1 : $aar;
 }
 
 /** Alle poster, ordnet efter kategori og sortering. */
@@ -708,8 +726,8 @@ function aarshjul_render_page(array $poster, ?array $user, array $message, int $
       <h1>Årshjul / Aktiviteter</h1>
       <p class="lead">Foreningens faste år — hvornår bestyrelsen mødes, hvornår
         generalforsamlingen holdes, og hvornår vi ses til arbejdsdag og
-        grillaften. Datoerne for generalforsamling og arbejdsdag regnes ud for
-        det år, du ser på, så de altid passer.</p>
+        grillaften. Datoerne for møder, generalforsamling og arbejdsdag regnes ud,
+        så de altid passer, og siden viser altid det kommende år.</p>
 
       <?php if ($message['error'] !== ''): ?>
         <div class="message error"><?php echo $e($message['error']); ?></div>
