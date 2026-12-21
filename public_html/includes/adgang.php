@@ -285,7 +285,7 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
         . "og hører til " . $adresse . ", så længe du er ejer eller medejer "
         . "af adressen.\n\n"
         . "Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i "
-        . "foreningen — fra Generalforsamling, aktiviteter og nyheder til betalinger.\n\n"
+        . "foreningen — fra Generalforsamling og aktiviteter til nyheder i området og betalinger.\n\n"
         . "Åbn dette link:\n"
         . $link . "\n\n"
         . "Linket virker kun én gang, og kun til dig.\n\n"
@@ -318,7 +318,7 @@ function adgang_mail_html(string $hilsen, string $adresse, string $link): string
         ['Her er din adgang til foreningens nye hjemmeside. Den er personlig og hører til <b>'
             . $e($adresse) . '</b>, så længe du er ejer eller medejer af adressen.',
             'Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i foreningen — '
-                . 'fra Generalforsamling, aktiviteter og nyheder til betalinger.'],
+                . 'fra Generalforsamling og aktiviteter til nyheder i området og betalinger.'],
         'Opret dit login',
         $link,
         [
