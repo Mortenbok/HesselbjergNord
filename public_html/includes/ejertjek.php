@@ -9,8 +9,10 @@
  * OIS skal spørges igen.
  *
  * OIS' egen side (nyt.ois.dk/search/<BFE>) henter navnene fra
- * /api/ejer/get?bfe=<BFE>. Det svar er offentligt og kræver intet login;
- * andele og adresser er skjult, men navnene står der.
+ * /api/ejer/get?bfe=<BFE>. Indtil december 2026 var navnene offentlige der.
+ * Nu svarer OIS "Forbeholdt ejer - kræver at du er logget på" i stedet for
+ * navnet. Så gemmer kørslen intet og stopper — de navne, der blev hentet
+ * sidst, bliver stående, så Ejer-knapperne ikke alle bliver grå.
  */
 
 require_once __DIR__ . '/admin.php';
@@ -84,8 +86,11 @@ function ejertjek_hent_ois(string $bfe): array
     }
 
     $navne = [];
+    $kraeverLogin = false;
 
     foreach ($data['ejerdata'] as $ejer) {
+        $kraeverLogin = $kraeverLogin || stripos((string)($ejer['coName'] ?? ''), 'logget på') !== false;
+
         $navn = trim((string)($ejer['name'] ?? ''));
 
         // Har en ejer navne- og adressebeskyttelse, står der en
@@ -95,6 +100,10 @@ function ejertjek_hent_ois(string $bfe): array
         }
 
         $navne[] = $navn;
+    }
+
+    if ($navne === [] && $kraeverLogin) {
+        return ['ok' => false, 'navne' => [], 'fejl' => 'OIS viser kun ejernavne for den, der er logget ind', 'skjult' => true];
     }
 
     if ($navne === []) {
@@ -263,6 +272,15 @@ function ejertjek_koer(PDO $pdo, int $max = EJERTJEK_AD_GANGEN): array
             // den står stadig i køen og tages i næste kald.
             $pause = true;
             $sidsteFejl = $svar['fejl'];
+            break;
+        }
+
+        if (!empty($svar['skjult'])) {
+            // OIS skjuler navnene for alle. Det gælder hver eneste ejendom,
+            // så der er ingen grund til at spørge videre — og intet gemmes,
+            // så de sidst hentede navne bliver stående.
+            $sidsteFejl = $svar['fejl'];
+            $fejlede++;
             break;
         }
 

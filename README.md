@@ -217,6 +217,11 @@ BFE-nummeret er ejendommens nummer. Med det kan Ejer-knappen gå direkte til OIS
 En GitHub Action henter den 1. i hver måned ejernavnene, og admin farver knappen
 grøn (en fra kartoteket står som ejer) eller rød (ingen gør). Se `tools/bfe/LAESMIG.md`.
 
+**December 2026:** OIS viser ikke længere ejernavne til andre end ejeren selv
+("Forbeholdt ejer - kræver at du er logget på"). Kørslen gemmer så intet og
+stopper, og knapperne bygger på de navne, der blev hentet 21. november –
+1. december 2026. Nye ejere efter den dato fanges ikke af tjekket.
+
 ### Ejendomsmæglere
 
 - Bestyrelsen skriver mæglerens mail på admin (navn, firma og ejendom er frivillige).
