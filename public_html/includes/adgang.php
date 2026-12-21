@@ -284,6 +284,8 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
         . "Her er din adgang til foreningens nye hjemmeside. Den er personlig "
         . "og hører til " . $adresse . ", så længe du er ejer eller medejer "
         . "af adressen.\n\n"
+        . "Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i "
+        . "foreningen — fra Generalforsamling, aktiviteter og nyheder til betalinger.\n\n"
         . "Åbn dette link:\n"
         . $link . "\n\n"
         . "Linket virker kun én gang, og kun til dig.\n\n"
@@ -291,8 +293,6 @@ function adgang_send_kode(string $adresse, string $kode, string $mail, string $n
         . "informationer om grundejerforeningen, referater, regnskaber, "
         . "vedtægter og medlemsbilleder — og du kan selv lægge dine egne "
         . "billeder op.\n\n"
-        . "Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i "
-        . "foreningen — fra aktiviteter og nyheder til betalinger.\n\n"
         . "Skulle du glemme eller miste din adgang, sender vi dig blot et nyt "
         . "login.\n\n"
         . "Vi glæder os til, at du besøger vores nye side, og til at se dig "
@@ -316,15 +316,15 @@ function adgang_mail_html(string $hilsen, string $adresse, string $link): string
         'Din adgang til hesselbjergnord.dk',
         $hilsen,
         ['Her er din adgang til foreningens nye hjemmeside. Den er personlig og hører til <b>'
-            . $e($adresse) . '</b>, så længe du er ejer eller medejer af adressen.'],
+            . $e($adresse) . '</b>, så længe du er ejer eller medejer af adressen.',
+            'Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i foreningen — '
+                . 'fra Generalforsamling, aktiviteter og nyheder til betalinger.'],
         'Opret dit login',
         $link,
         [
             'Linket virker kun én gang, og kun til dig. Du vælger selv adgangskode undervejs. '
                 . 'Bag login finder du en masse informationer om grundejerforeningen, referater, '
                 . 'regnskaber, vedtægter og medlemsbilleder — og du kan selv lægge dine egne billeder op.',
-            'Hjemmesiden bliver fremover omdrejningspunktet for det, der sker i foreningen — '
-                . 'fra aktiviteter og nyheder til betalinger.',
             'Skulle du glemme eller miste din adgang, sender vi dig blot et nyt login.',
             'Vi glæder os til, at du besøger vores nye side, og til at se dig i området.',
         ]
