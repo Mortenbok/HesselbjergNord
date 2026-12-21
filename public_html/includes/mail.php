@@ -224,17 +224,26 @@ function mail_brev_html(string $titel, string $hilsen, array $foer, string $knap
         .   'style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;'
         .   'font-family:\'Segoe UI\',Helvetica,Arial,sans-serif;">'
 
-        // Toppen: mærket, "Grundejerforeningen" i en ramme og navnet —
-        // som på forsiden. Mærket ligger i selve mailen (cid:logo).
-        . '<tr><td align="center" style="background:#1f4e63;padding:30px 32px 28px;text-align:center;">'
-        . '<img src="cid:logo" width="76" height="76" alt="" '
-        .   'style="display:block;margin:0 auto 18px;width:76px;height:76px;border:2px solid #ffffff;'
-        .   'border-radius:18px;">'
+        // Toppen: "Grundejerforeningen" i en ramme og navnet i midten — som
+        // på forsiden — og mærket (faviconet) oppe i højre hjørne. Tre
+        // kolonner, så navnet står i midten, selv om mærket står ude til
+        // højre; mailprogrammer forstår ikke position eller float.
+        // Mærket ligger i selve mailen (cid:logo).
+        . '<tr><td style="background:#1f4e63;padding:0;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+        . '<td width="64" style="width:64px;">&nbsp;</td>'
+        . '<td align="center" style="padding:34px 0 30px;text-align:center;">'
         . '<span style="display:inline-block;padding:6px 18px;border:2px solid #ffffff;'
         .   'border-radius:30px;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#ffffff;">'
         .   'Grundejerforeningen</span>'
         . '<div style="font-size:30px;font-weight:700;letter-spacing:1px;color:#ffffff;margin-top:12px;">'
         .   'Hesselbjerg Nord</div>'
+        . '</td>'
+        . '<td width="64" align="right" valign="top" style="width:64px;padding:14px 14px 0 0;vertical-align:top;">'
+        . '<img src="cid:logo" width="46" height="46" alt="" '
+        .   'style="display:block;width:46px;height:46px;border:2px solid #ffffff;border-radius:12px;">'
+        . '</td>'
+        . '</tr></table>'
         . '</td></tr>'
 
         // Brevet
