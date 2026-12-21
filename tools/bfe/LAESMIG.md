@@ -116,3 +116,7 @@ OIS' egen side gør. `nyt.ois.dk/search/<BFE>` henter dem fra
 som svarer uden login med ejernes navne (andele og adresser er skjult).
 Det bruger `public_html/ejertjek.php` én gang om måneden til at farve
 Ejer-knappen på admin.php grøn eller rød — se `includes/ejertjek.php`.
+
+**Tilføjet 21. 12. 2026:** API'et ovenfor svarer nu "Forbeholdt ejer - kræver at
+du er logget på" i stedet for navnene. Ejertjekket henter dem i stedet fra
+stamsiden på `gammelt.ois.dk` — se toppen af `includes/ejertjek.php`.

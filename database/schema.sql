@@ -209,7 +209,20 @@ CREATE TABLE IF NOT EXISTS ejertjek (
   ois_navne TEXT NULL,
   fejl VARCHAR(255) NOT NULL DEFAULT '',
   tjekket_at DATETIME NOT NULL,
+  navne_at DATETIME NULL,
   PRIMARY KEY (noegle)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ejertjek_historik — en række, hver gang ejernavnene hos OIS skifter
+CREATE TABLE IF NOT EXISTS ejertjek_historik (
+  id INT NOT NULL AUTO_INCREMENT,
+  noegle VARCHAR(120) NOT NULL,
+  adresse VARCHAR(255) NOT NULL DEFAULT '',
+  bfe VARCHAR(12) NOT NULL DEFAULT '',
+  ois_navne TEXT NULL,
+  set_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_noegle (noegle, set_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------

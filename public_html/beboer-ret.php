@@ -19,6 +19,7 @@ require_once __DIR__ . '/includes/bfe.php';
 require_once __DIR__ . '/includes/mail.php';
 require_once __DIR__ . '/includes/admin.php';
 require_once __DIR__ . '/includes/kontingent.php';
+require_once __DIR__ . '/includes/ejertjek.php';
 
 auth_require('index.html');
 
@@ -222,6 +223,13 @@ $kAftale = $hus !== null ? kontingent_aktiv_aftale($pdo, $hus['noegle']) : null;
 $kBetalinger = $hus !== null ? kontingent_betalinger($pdo, $hus['noegle']) : [];
 $kBeloeb = kontingent_beloeb($pdo);
 $kStatusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Afvist'];
+
+// Ejerne hos OIS: Ejer-knappens status og historikken over ejerskifter.
+$ejerTjek = $hus !== null ? (ejertjek_alle($pdo)[$hus['noegle']] ?? null) : null;
+$ejerStatus = $hus !== null ? ejertjek_status($hus, $ejerTjek, ejertjek_bfe($hus)) : null;
+$ejerHistorik = $hus !== null ? ejertjek_historik($pdo, $hus['noegle']) : [];
+$ejerKlasse = ['ok' => 'ok', 'nej' => 'roed', 'ukendt' => 'nej'];
+$ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikke tjekket'];
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -581,6 +589,37 @@ $kStatusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'A
         </form>
         <p class="hjaelp" style="margin-top:8px;">Har husstanden betalt ved bankoverførsel, så registrér det her.
           Så tæller året som betalt, og et tilmeldt kort bliver ikke trukket for det år.</p>
+      </div>
+    <?php endif; ?>
+
+    <?php if ($hus !== null && $ejerStatus !== null): ?>
+      <div class="panel" id="ejerhistorik">
+        <div class="k-top">
+          <div>
+            <h2>Ejerhistorik</h2>
+            <p class="smaa"><?php echo $e($hus['adresse']); ?> · ejerne, som de står hos OIS</p>
+          </div>
+          <span class="betalt <?php echo $ejerKlasse[$ejerStatus['farve']]; ?>"><?php echo $e($ejerOrd[$ejerStatus['farve']]); ?></span>
+        </div>
+        <p class="tekst"><?php echo $e($ejerStatus['tekst']); ?></p>
+
+        <?php if ($ejerHistorik): ?>
+          <table class="k">
+            <thead><tr><th>Set første gang</th><th>Ejere hos OIS</th></tr></thead>
+            <tbody>
+              <?php foreach ($ejerHistorik as $i => $hr): ?>
+                <tr>
+                  <td><b><?php echo $e(date('d-m-Y', strtotime((string)$hr['set_at']))); ?></b>
+                    <?php if ($i === 0): ?><div class="smaa">nuværende</div><?php endif; ?></td>
+                  <td><?php echo $e(implode(', ', $hr['navne'])); ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+        <p class="hjaelp" style="margin-top:8px;">Ejernavnene hentes fra OIS den 10. i hver måned. Skifter de,
+          kommer der en ny linje øverst. Datoen er den dag, de nye navne blev set første gang — ikke skødedatoen.
+          Tjekket startede i november 2026, så 01-12-2026 betyder "set senest da".</p>
       </div>
     <?php endif; ?>
   </div>

@@ -652,6 +652,30 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
+    // navne_at — hvornår navnene sidst blev hentet. Fejler et opslag,
+    // bliver navnene stående, og så er tjekket_at ikke længere deres dato.
+    $ejCols = $pdo->query('SHOW COLUMNS FROM ejertjek')->fetchAll(PDO::FETCH_COLUMN, 0);
+
+    if (!in_array('navne_at', $ejCols, true)) {
+        $pdo->exec('ALTER TABLE ejertjek ADD COLUMN navne_at DATETIME NULL AFTER tjekket_at');
+        $pdo->exec("UPDATE ejertjek SET navne_at = tjekket_at WHERE ois_navne IS NOT NULL AND ois_navne <> '[]'");
+    }
+
+    // ejertjek_historik — en række, hver gang ejernavnene hos OIS skifter.
+    // Vises under Ret (beboer-ret.php).
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS ejertjek_historik (
+            id INT NOT NULL AUTO_INCREMENT,
+            noegle VARCHAR(120) NOT NULL,
+            adresse VARCHAR(255) NOT NULL DEFAULT '',
+            bfe VARCHAR(12) NOT NULL DEFAULT '',
+            ois_navne TEXT NULL,
+            set_at DATETIME NOT NULL,
+            PRIMARY KEY (id),
+            KEY idx_noegle (noegle, set_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS residents (
             id INT NOT NULL AUTO_INCREMENT,

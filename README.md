@@ -66,7 +66,7 @@ kontingent, der betales med kort.
 ```
 .github/workflows/
   deploy.yml        Lægger public_html/ op ved hvert push til main
-  ejertjek.yml      Henter ejernavne fra OIS den 1. i hver måned
+  ejertjek.yml      Henter ejernavne fra OIS den 10. i hver måned
   kontingent.yml    Trækker kontingent på kort (kører hver morgen)
 database/
   schema.sql        Alle tabeller — til manuel oprettelse/opslag
@@ -214,13 +214,18 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 ### Ejertjek (OIS)
 
 BFE-nummeret er ejendommens nummer. Med det kan Ejer-knappen gå direkte til OIS.
-En GitHub Action henter den 1. i hver måned ejernavnene, og admin farver knappen
+En GitHub Action henter den 10. i hver måned ejernavnene, og admin farver knappen
 grøn (en fra kartoteket står som ejer) eller rød (ingen gør). Se `tools/bfe/LAESMIG.md`.
 
-**December 2026:** OIS viser ikke længere ejernavne til andre end ejeren selv
-("Forbeholdt ejer - kræver at du er logget på"). Kørslen gemmer så intet og
-stopper, og knapperne bygger på de navne, der blev hentet 21. november –
-1. december 2026. Nye ejere efter den dato fanges ikke af tjekket.
+**Kilde:** Siden december 2026 viser det nye OIS kun ejernavne til den, der er
+logget ind. Navnene hentes derfor fra **gammelt.ois.dk** (vejsøgning → husnummer →
+stamsiden, "Ejers navn"). Detaljerne står øverst i `includes/ejertjek.php`.
+Fejler et opslag, bliver de sidst hentede navne stående. Gammelt.ois.dk viser højst
+30 husnumre pr. vej, så Ristingevej 121 og 123 kan ikke slås op.
+
+**Ejerhistorik:** Hver gang navnene hos OIS skifter, gemmes en linje i
+`ejertjek_historik`. Den vises under *Ret* på admin (beboer-ret.php) med den dato,
+de nye navne blev set første gang.
 
 ### Ejendomsmæglere
 
@@ -562,7 +567,7 @@ har tilmeldt kort.
 | Workflow | Hvornår | Hvad |
 |---|---|---|
 | `deploy.yml` | Ved push til `main` (eller i hånden, evt. som prøvekørsel) | Lægger `public_html/` op med FTP. Springer `uploads/`, `bestyrelse/` og `config.local.php` over |
-| `ejertjek.yml` | Den 1. i hver måned kl. 04 UTC | Henter ejernavne fra OIS i omgange |
+| `ejertjek.yml` | Den 10. i hver måned kl. 04 UTC | Henter ejernavne fra gammelt.ois.dk i omgange |
 | `kontingent.yml` | Hver morgen kl. 04 UTC | Trækker kontingent, når trækdatoen er nået. Gør intet uden `KONTINGENT_TOKEN` |
 
 ---
@@ -579,6 +584,7 @@ Alle tabeller er beskrevet i `database/schema.sql` og oprettes af `includes/db.p
 | `documents`, `member_photos` | Arkiv og billeder (filerne ligger i `uploads/`) |
 | `aarshjul` | Årshjulets tekster |
 | `ejertjek` | Ejernavne fra OIS pr. husstand |
+| `ejertjek_historik` | Ejerskifter hos OIS pr. husstand (vises under Ret) |
 | `messages`, `message_recipients` | Sendte SMS/mails |
 | `maegleradgang` | Mæglerlinks (kun hashes), udløb, brug |
 | `indstillinger` | Kontingentets beløb (øre) og trækdato |
