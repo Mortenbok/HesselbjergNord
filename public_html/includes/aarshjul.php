@@ -389,6 +389,20 @@ function aarshjul_render_page(array $poster, ?array $user, array $message, int $
 <meta name="description" content="Årshjul for Grundejerforeningen Hesselbjerg Nord — bestyrelsesmøder, generalforsamling, arbejdsdag og grillaften.">
 <title>Årshjul / Aktiviteter — Grundejerforeningen Hesselbjerg Nord</title>
 <link rel="icon" type="image/jpeg" href="favicon.jpg">
+<link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="canonical" href="https://hesselbjergnord.dk/aarshjul.php">
+<!-- Forhåndsvisning, når linket deles (Facebook, Messenger, SMS) -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="da_DK">
+<meta property="og:site_name" content="Grundejerforeningen Hesselbjerg Nord">
+<meta property="og:title" content="Årshjul / Aktiviteter — Grundejerforeningen Hesselbjerg Nord">
+<meta property="og:description" content="Årshjul for Grundejerforeningen Hesselbjerg Nord — bestyrelsesmøder, generalforsamling, arbejdsdag og grillaften.">
+<meta property="og:url" content="https://hesselbjergnord.dk/aarshjul.php">
+<meta property="og:image" content="https://hesselbjergnord.dk/og-billede.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {

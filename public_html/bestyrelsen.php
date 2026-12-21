@@ -24,6 +24,20 @@ $loggedIn = $user !== null;
 <meta name="description" content="Bestyrelsen i Grundejerforeningen Hesselbjerg Nord — hvem sidder i bestyrelsen og på hvilke poster.">
 <title>Bestyrelsen — Grundejerforeningen Hesselbjerg Nord</title>
 <link rel="icon" type="image/jpeg" href="favicon.jpg">
+<link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="canonical" href="https://hesselbjergnord.dk/bestyrelsen.php">
+<!-- Forhåndsvisning, når linket deles (Facebook, Messenger, SMS) -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="da_DK">
+<meta property="og:site_name" content="Grundejerforeningen Hesselbjerg Nord">
+<meta property="og:title" content="Bestyrelsen — Grundejerforeningen Hesselbjerg Nord">
+<meta property="og:description" content="Bestyrelsen i Grundejerforeningen Hesselbjerg Nord — hvem sidder i bestyrelsen og på hvilke poster.">
+<meta property="og:url" content="https://hesselbjergnord.dk/bestyrelsen.php">
+<meta property="og:image" content="https://hesselbjergnord.dk/og-billede.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
 

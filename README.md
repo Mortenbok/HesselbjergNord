@@ -454,6 +454,21 @@ der er ændret, og hvorfor.
   det nye punkt på **alle** sider med menu.
 - Kræver den login, så kald `auth_require()`, og tilføj siden til listen i `login.php`.
 - Bestyrelsessider: tjek `beboer_can_manage($user)`. Sæt `noindex`.
+- Offentlige sider: giv dem en `<meta name="description">`, kopiér canonical-, ikon- og
+  `og:`-mærkerne fra `omraade.html` (ret adressen og teksterne), og tilføj siden i
+  `sitemap.xml`.
+
+### Søgemaskiner (SEO)
+
+- `.htaccess` i roden sender alle sidevisninger til `https://hesselbjergnord.dk`
+  (uden www). Kun GET/HEAD — en POST (fx QuickPay's callback) omdirigeres aldrig.
+- `robots.txt` og `sitemap.xml` ligger i roden. Sitemap'en indsendes i Google
+  Search Console og lister de offentlige sider.
+- De offentlige sider har canonical, Open Graph (`og-billede.jpg`, 1200 × 630) og
+  forsiden en schema.org-beskrivelse af foreningen (JSON-LD).
+- Billederne er skaleret ned til højst 2400 pixel i bredden, og faviconet til 512 ×
+  512 (plus `favicon-48.png` og `apple-touch-icon.png`). Nye billeder bør skaleres,
+  før de lægges op — et billede direkte fra telefonen fylder 3–6 MB.
 
 ---
 

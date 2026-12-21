@@ -1,0 +1,31 @@
+# Hele sitet på én adresse: https://hesselbjergnord.dk
+#
+# Google ser ellers http/https og med/uden www som fire kopier af sitet.
+# Kun almindelige sidevisninger (GET/HEAD) sendes videre — en POST (fx
+# QuickPay's callback eller en formular) må aldrig omdirigeres, for så
+# bliver den til en GET, og indholdet går tabt.
+#
+# Kun domænet hesselbjergnord.dk røres, så en kopi af sitet på en anden
+# adresse (fx Simply's forhåndsvisning) virker som før. Mapperne maegler/,
+# includes/, uploads/ og dokumenter/ har deres egen .htaccess og følger
+# ikke reglerne herfra.
+#
+# Serveren kan vide, at forbindelsen er https, på tre måder. Den sendes kun
+# videre, hvis ingen af dem siger https — ellers kunne den gå i ring.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # www.hesselbjergnord.dk → hesselbjergnord.dk
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^www\.hesselbjergnord\.dk$ [NC]
+  RewriteRule ^ https://hesselbjergnord.dk%{REQUEST_URI} [R=301,L,NE]
+
+  # http → https
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^hesselbjergnord\.dk$ [NC]
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{ENV:HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://hesselbjergnord.dk%{REQUEST_URI} [R=301,L,NE]
+</IfModule>

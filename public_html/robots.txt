@@ -1,0 +1,9 @@
+# Søgemaskiner må læse de offentlige sider. Sider bag login sender
+# selv besøgende videre til forsiden, og medlemssiderne er mærket noindex.
+User-agent: *
+Disallow: /includes/
+Disallow: /uploads/
+Disallow: /dokumenter/
+Disallow: /maegler/
+
+Sitemap: https://hesselbjergnord.dk/sitemap.xml
