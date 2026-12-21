@@ -123,7 +123,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `hjertestarter.html` | Hjertestarteren |
 | `ny-beboer.php` | Ny beboer tilmelder sig kartoteket |
 | `adgang.php` | Hvor login-koden fra mail eller postkort fører hen |
-| `handelsbetingelser.php` | Betingelser for kortbetaling: pris, trækdato, afmelding, kort, CVR. Offentlig, så indløseren kan gennemgå den. Linket fra forsidens bund |
+| `handelsbetingelser.php` | Betingelser for kortbetaling: pris, trækdato, afmelding, kort, CVR. Offentlig, så indløseren kan gennemgå den. Linket fra kontingent.php (ikke fra forsiden) |
 
 ### Medlemmer (kræver login)
 
