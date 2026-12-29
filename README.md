@@ -191,6 +191,11 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 - **Hver person får sin egen kode** (8 tegn, uden I/O/0/1) på sin egen mail, sendt
   fra admin. Koden er **unik og virker kun én gang**: den brændes
   (`kode_brugt_at`) i samme transaktion, som opretter loginnet.
+- **Bekræftelse på mail**, når loginnet er oprettet (eller adgangskoden skiftet):
+  adresse, hvilken mail man logger ind med og et link til siden — aldrig
+  adgangskoden. Går mailen ikke af, er loginnet oprettet alligevel
+  (`adgang_send_bekraeftelse()` i `includes/adgang.php`). Når man opretter sig,
+  kan man trykke på et øje for at se den kode, man har skrevet.
 - **Ny kode = gammel kode dør**, og personens eget login lukkes, til den nye er
   brugt. De andre på adressen røres ikke. Den, der trykker, kan ikke lukke sig selv ude.
 - **Postkort med QR-kode** (`adgangskort`) er den ældre, fælles husstandskode.

@@ -20,6 +20,7 @@
 
 require_once __DIR__ . '/adresser.php';
 require_once __DIR__ . '/beboer.php';
+require_once __DIR__ . '/mail.php';
 
 /** Tegn, koden sættes sammen af. I, O, 0 og 1 er udeladt — de forveksles. */
 const ADGANG_TEGN = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -329,4 +330,58 @@ function adgang_mail_html(string $hilsen, string $adresse, string $link): string
             'Vi glæder os til, at du besøger vores nye side, og til at se dig i området.',
         ]
     );
+}
+
+/**
+ * Bekræftelsen, når et login er oprettet (eller adgangskoden skiftet med en
+ * ny kode). Adgangskoden står ikke i mailen — den kender kun personen selv.
+ *
+ * Mislykkes mailen, er loginnet oprettet alligevel. Returnerer true, hvis
+ * mailen gik af.
+ */
+function adgang_send_bekraeftelse(string $navn, string $mail, string $adresse, bool $fornyet, string $link): bool
+{
+    $hilsen = $navn !== '' ? 'Kære ' . $navn : 'Kære medlem';
+    $emne = $fornyet
+        ? 'Din nye adgangskode til hesselbjergnord.dk er gemt'
+        : 'Velkommen til hesselbjergnord.dk — dit login er oprettet';
+    $foerste = $fornyet
+        ? 'Din nye adgangskode til foreningens hjemmeside er gemt. Loginnet hører til '
+        : 'Tak, fordi du har oprettet dit login til foreningens hjemmeside. Det hører til ';
+
+    $tekst = $hilsen . "\n\n"
+        . $foerste . $adresse . ".\n\n"
+        . 'Du logger ind med din mail (' . $mail . ") og den adgangskode, du selv har valgt.\n\n"
+        . "Gå til hjemmesiden:\n" . $link . "\n\n"
+        . "Skulle du glemme eller miste din adgang, sender vi dig blot et nyt login.\n\n"
+        . "Har du ikke selv oprettet et login, så svar på denne mail med det samme.\n\n"
+        . "Venlig hilsen\n"
+        . "Bestyrelsen\n"
+        . 'Grundejerforeningen Hesselbjerg Nord';
+
+    $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $html = mail_brev_html(
+        $emne,
+        $hilsen,
+        [
+            $e($foerste) . '<b>' . $e($adresse) . '</b>.',
+            'Du logger ind med din mail <b>' . $e($mail) . '</b> og den adgangskode, du selv har valgt.',
+        ],
+        'Gå til hjemmesiden',
+        $link,
+        [
+            'Skulle du glemme eller miste din adgang, sender vi dig blot et nyt login.',
+            'Har du ikke selv oprettet et login, så svar på denne mail med det samme.',
+        ]
+    );
+
+    try {
+        $svar = mail_send([$mail], $emne, $tekst, $html, ['logo' => MAIL_LOGO]);
+    } catch (Throwable $t) {
+        error_log('adgang: bekræftelsen kunne ikke sendes: ' . $t->getMessage());
+
+        return false;
+    }
+
+    return ($svar['ok'] ?? 0) > 0;
 }

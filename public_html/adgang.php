@@ -80,6 +80,13 @@ if ($kort !== null && !$spaerret && !$brugt && $_SERVER['REQUEST_METHOD'] === 'P
             $done = true;
             $fornyet = !empty($svar['fornyet']);
             $rolle = (string)($svar['rolle'] ?? 'medlem');
+
+            // Bekræftelse på mail. Går den ikke af, er loginnet oprettet alligevel.
+            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+            $base = ($https ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'hesselbjergnord.dk')
+                . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/\\');
+            adgang_send_bekraeftelse($form['navn'], $form['mail'], (string)$kort['adresse'], $fornyet, $base . '/index.html');
         }
     }
 }
