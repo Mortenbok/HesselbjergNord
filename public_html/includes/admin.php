@@ -282,6 +282,34 @@ function admin_mangler_login(array $h): array
     ));
 }
 
+/**
+ * Kontaktoplysninger, som ingen på adressen har: 'mail' (en brugbar),
+ * 'telefon' og 'hjemmeadresse'. Tom liste, hvis alt er der — eller hvis
+ * ingen bor der. Ejer-knappen på admin bliver gul, når noget mangler.
+ */
+function admin_mangler_kontakt(array $h): array
+{
+    if ($h['personer'] === []) {
+        return [];
+    }
+
+    $har = ['mail' => false, 'telefon' => false, 'hjemmeadresse' => false];
+
+    foreach ($h['personer'] as $p) {
+        foreach (['mail', 'mail2'] as $f) {
+            $har['mail'] = $har['mail'] || beboer_mail((string)($p[$f] ?? '')) !== '';
+        }
+
+        foreach (['telefon', 'telefon2'] as $f) {
+            $har['telefon'] = $har['telefon'] || trim((string)($p[$f] ?? '')) !== '';
+        }
+
+        $har['hjemmeadresse'] = $har['hjemmeadresse'] || trim((string)($p['hjemmeadresse'] ?? '')) !== '';
+    }
+
+    return array_keys(array_filter($har, static fn($x) => !$x));
+}
+
 /** Passer husstanden på filteret? */
 function admin_filter(array $h, string $vis): bool
 {

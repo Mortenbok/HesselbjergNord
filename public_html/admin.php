@@ -50,6 +50,20 @@ $ejertjek = ejertjek_alle($pdo);
 foreach ($huse as $noegle => &$h) {
     $h['bfe'] = ejertjek_bfe($h);
     $h['ejertjek'] = ejertjek_status($h, $ejertjek[$noegle] ?? null, $h['bfe']);
+
+    // Mangler husstanden mail, telefon eller hjemmeadresse, bliver
+    // Ejer-knappen gul. Rød (ejeren står ikke hos OIS) vejer tungest og
+    // bliver rød — så står det, der mangler, bare i forklaringen.
+    $mangler = admin_mangler_kontakt($h);
+    $h['ejerklasse'] = $h['ejertjek']['farve'];
+
+    if ($mangler !== []) {
+        $h['ejertjek']['tekst'] .= "\nMangler i kartoteket: " . implode(', ', $mangler) . '.';
+
+        if ($h['ejerklasse'] !== 'nej') {
+            $h['ejerklasse'] = 'gul';
+        }
+    }
 }
 unset($h);
 
@@ -394,11 +408,15 @@ $kAfviste = $kStmt->fetchAll();
   }
   a.lille:hover, button.lille:hover:not(:disabled), .ejer:hover { background: rgba(150,210,255,0.2); }
   button.ejer { color: rgba(255,255,255,0.7); border-style: dashed; }
-  /* Ejertjekket mod OIS: grøn = en fra kartoteket står som ejer, rød = ingen. */
+  /* Ejertjekket mod OIS: grøn = en fra kartoteket står som ejer, rød = ingen,
+     gul = ejeren passer, men der mangler mail, telefon eller hjemmeadresse. */
   a.ejer.ok { color: #dcffe4; background: rgba(60,170,95,0.4); border-color: rgba(140,230,170,0.75); }
   a.ejer.ok:hover { background: rgba(60,170,95,0.6); }
   a.ejer.nej { color: #ffe0e0; background: rgba(200,60,60,0.45); border-color: rgba(255,150,150,0.75); }
   a.ejer.nej:hover { background: rgba(200,60,60,0.65); }
+  /* Gul: der mangler mail, telefon eller hjemmeadresse i kartoteket. */
+  .ejer.gul { color: #fff4d6; background: rgba(215,160,30,0.5); border-color: rgba(255,210,110,0.8); }
+  .ejer.gul:hover { background: rgba(215,160,30,0.7); }
 
 
   /* ---------- Toppen: Ejendomsmæglere | Admin | Overblik ---------- */
@@ -895,11 +913,11 @@ $kAfviste = $kStmt->fetchAll();
                     </td>
                     <td class="knap-celle" rowspan="<?php echo $span; ?>">
                       <?php if ($bfe !== ''): ?>
-                        <a class="ejer <?php echo $e($h['ejertjek']['farve']); ?>" target="_blank" rel="noopener"
+                        <a class="ejer <?php echo $e($h['ejerklasse']); ?>" target="_blank" rel="noopener"
                            title="<?php echo $e($h['ejertjek']['tekst'] . "\nBFE " . $bfe . ' — åbner OIS i en ny fane'); ?>"
                            href="<?php echo $e(bfe_link($bfe)); ?>">Ejer</a>
                       <?php else: ?>
-                        <button type="button" class="ejer" data-ejer-adresse="<?php
+                        <button type="button" class="ejer<?php echo $h['ejerklasse'] === 'gul' ? ' gul' : ''; ?>" data-ejer-adresse="<?php
                             echo $e($h['adresse'] . ', ' . HBN_POSTNR . ' ' . HBN_BY);
                         ?>" title="Kopierer adressen og åbner boligejer.dk">Find ejer</button>
                       <?php endif; ?>
@@ -1003,12 +1021,15 @@ $kAfviste = $kStmt->fetchAll();
       <p class="smaat" style="margin-top:10px;">
         Ejer-knappen er <b style="color:#9fe6b4;">grøn</b>, når mindst én fra
         kartoteket står som ejer hos OIS, og <b style="color:#ffb0b0;">rød</b>,
-        når ingen af dem gør. Uden farve er den ikke tjekket endnu, eller OIS
-        kunne ikke svare — hold musen over knappen for at se navnene.
+        når ingen af dem gør. Den er <b style="color:#ffd98a;">gul</b>, når ejeren
+        passer (eller ikke er tjekket), men ingen på adressen har mail, telefon
+        eller hjemmeadresse i kartoteket. Uden farve er den ikke tjekket endnu,
+        eller OIS kunne ikke svare — hold musen over knappen for at se navnene,
+        og hvad der mangler.
         <?php if ($sidstTjekket): ?>
           OIS blev sidst spurgt <?php echo $e(date('d-m-Y', strtotime($sidstTjekket))); ?>;
         <?php endif; ?>
-        det sker af sig selv den 1. i hver måned.
+        det sker af sig selv den 10. i hver måned.
       </p>
     </div>
   </div>
