@@ -4,9 +4,16 @@
  *
  * Et medlem tilmelder husstandens kort på kontingent.php. Kortet gemmes hos
  * QuickPay som et abonnement (en "kortaftale"); foreningen ser aldrig
- * kortnummeret. Én gang om året, på trækdatoen, trækker
+ * kortnummeret. To gange om året (halvårligt), på hver trækdato, trækker
  * kontingent-traek.php (startet af GitHub Actions hver morgen, se
- * .github/workflows/kontingent.yml) årets kontingent på alle aktive aftaler.
+ * .github/workflows/kontingent.yml) halvdelen af årets kontingent på alle
+ * aktive aftaler.
+ *
+ * Terminer: året deles i KONTINGENT_TERMINER terminer (halvår). Termin 1
+ * trækkes på trækdatoen, som bestyrelsen vælger (standard 1. marts), termin 2
+ * seks måneder senere (1. september). Kontingentet, bestyrelsen sætter, er
+ * stadig beløbet pr. år; hvert træk er en termin af det. En bankbetaling kan
+ * dække hele året (termin 0) eller én termin.
  *
  * Regler:
  *   - Én aktiv aftale pr. husstand (vedtægternes § 2: kontingent pr.
@@ -14,13 +21,14 @@
  *     afløser den nye aftale den gamle, når kortet er godkendt.
  *   - Tilmelding trækker INGEN penge. Første træk sker på den første
  *     trækdato efter tilmeldingen. Så kan en husstand, der allerede har
- *     betalt årets kontingent på anden vis, ikke komme til at betale to gange.
- *   - Samme husstand trækkes aldrig to gange for samme år. Et afvist kort
+ *     betalt terminen på anden vis, ikke komme til at betale to gange.
+ *   - Samme husstand trækkes aldrig to gange for samme termin. Et afvist kort
  *     prøves op til KONTINGENT_FORSOEG gange med KONTINGENT_PAUSE_DAGE
  *     dages mellemrum; derefter får medlemmet en mail.
  *   - Kontingentets størrelse og trækdatoen retter bestyrelsen på admin.php.
  *   - Betaler en husstand via bank, registrerer kassereren det på admin.php
- *     (metode 'bank'). Så tæller året som betalt, og kortet trækkes ikke.
+ *     (metode 'bank') for hele året eller én termin. Så tæller det som
+ *     betalt, og kortet trækkes ikke for det.
  */
 
 require_once __DIR__ . '/quickpay.php';
@@ -43,8 +51,11 @@ const KONTINGENT_FOERSTE_KORTAAR = 2027;
 const KONTINGENT_GUL_DAGE = 14;
 const KONTINGENT_ROED_DAGE = 21;
 
-/** Trækdatoen, hvis bestyrelsen ikke har valgt en (måned-dag). */
+/** Trækdatoen for første termin, hvis bestyrelsen ikke har valgt en (måned-dag). */
 const KONTINGENT_STANDARD_DATO = '03-01';
+
+/** Antal træk om året. 2 = halvårligt (med seks måneders mellemrum). */
+const KONTINGENT_TERMINER = 2;
 
 // ---------------------------------------------------------------------------
 // Indstillinger
@@ -117,10 +128,123 @@ function kontingent_alle_beloeb(PDO $pdo): array
     $ud = array_map('intval', $pdo->query('SELECT DISTINCT beloeb FROM kontingent_husstand')->fetchAll(PDO::FETCH_COLUMN));
     $ud[] = kontingent_beloeb($pdo);
 
+    // Et halvt års kontingent (én termin) kan også komme ind via banken.
+    foreach ($ud as $b) {
+        for ($t = 1; $t <= KONTINGENT_TERMINER; $t++) {
+            $ud[] = kontingent_termin_beloeb($b, $t);
+        }
+    }
+
     return array_values(array_unique(array_filter($ud, static fn($b) => $b > 0)));
 }
 
-/** Trækdatoen som "MM-DD". */
+/**
+ * Beløbet for én termin af et årskontingent, i øre. Går det ikke op, får
+ * termin 1 de overskydende øre, så terminerne tilsammen giver årets beløb.
+ */
+function kontingent_termin_beloeb(int $aarsbeloeb, int $termin): int
+{
+    $del = intdiv($aarsbeloeb, KONTINGENT_TERMINER);
+
+    return $termin === 1 ? $aarsbeloeb - $del * (KONTINGENT_TERMINER - 1) : $del;
+}
+
+/** "1. halvår 2027", "2. halvår 2027" — termin 0 er hele året: "hele 2027". */
+function kontingent_termin_navn(int $termin, ?int $aar = null): string
+{
+    if ($termin === 0) {
+        return $aar !== null ? 'hele ' . $aar : 'hele året';
+    }
+
+    $navn = $termin . '. ' . (KONTINGENT_TERMINER === 2 ? 'halvår' : 'termin');
+
+    return $aar !== null ? $navn . ' ' . $aar : $navn;
+}
+
+/**
+ * Terminernes trækdatoer som termin => "MM-DD", i kalenderens rækkefølge.
+ * Første termin er bestyrelsens trækdato; de næste ligger 12/N måneder
+ * efter hinanden. Falder en dato ind i næste kalenderår, rykkes den frem
+ * i det samme år (fx 1. november → også 1. maj), så et år altid er ét
+ * kalenderår.
+ */
+function kontingent_terminer(PDO $pdo): array
+{
+    [$m, $d] = array_map('intval', explode('-', kontingent_traekdato($pdo)));
+    $maaneder = [];
+
+    for ($i = 0; $i < KONTINGENT_TERMINER; $i++) {
+        $maaneder[] = ($m - 1 + intdiv(12 * $i, KONTINGENT_TERMINER)) % 12 + 1;
+    }
+
+    sort($maaneder);
+    $ud = [];
+
+    foreach ($maaneder as $i => $mm) {
+        $ud[$i + 1] = sprintf('%02d-%02d', $mm, $d);
+    }
+
+    return $ud;
+}
+
+/** Terminernes trækdage i et år som termin => "ÅÅÅÅ-MM-DD". */
+function kontingent_termindage(PDO $pdo, int $aar): array
+{
+    $ud = [];
+
+    foreach (kontingent_terminer($pdo) as $t => $mmdd) {
+        $ud[$t] = kontingent_dag($aar, $mmdd);
+    }
+
+    return $ud;
+}
+
+/** "MM-DD" i et bestemt år som "ÅÅÅÅ-MM-DD". 31. i en kort måned bliver den sidste dag. */
+function kontingent_dag(int $aar, string $mmdd): string
+{
+    [$m, $d] = array_map('intval', explode('-', $mmdd));
+    $d = min($d, (int)date('t', mktime(0, 0, 0, $m, 1, $aar)));
+
+    return sprintf('%04d-%02d-%02d', $aar, $m, $d);
+}
+
+/** "1. marts og 1. september" */
+function kontingent_traekdatoer_tekst(PDO $pdo): string
+{
+    $maaneder = ['', 'januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli',
+                 'august', 'september', 'oktober', 'november', 'december'];
+    $dele = [];
+
+    foreach (kontingent_terminer($pdo) as $mmdd) {
+        [$m, $d] = array_map('intval', explode('-', $mmdd));
+        $dele[] = $d . '. ' . $maaneder[$m];
+    }
+
+    $sidste = array_pop($dele);
+
+    return $dele ? implode(', ', $dele) . ' og ' . $sidste : (string)$sidste;
+}
+
+/**
+ * Første trækdag (som [år, termin, "ÅÅÅÅ-MM-DD"]), der ligger efter $efter
+ * — eller på den, hvis $medDagen. Bruges til "næste træk".
+ */
+function kontingent_traek_efter(PDO $pdo, string $efter, bool $medDagen = true): array
+{
+    $aar = (int)substr($efter, 0, 4);
+
+    for ($a = $aar; $a <= $aar + 1; $a++) {
+        foreach (kontingent_termindage($pdo, $a) as $t => $dag) {
+            if ($medDagen ? $dag >= $efter : $dag > $efter) {
+                return [$a, $t, $dag];
+            }
+        }
+    }
+
+    return [$aar + 1, 1, kontingent_dag($aar + 1, kontingent_terminer($pdo)[1])];
+}
+
+/** Trækdatoen for første termin som "MM-DD". */
 function kontingent_traekdato(PDO $pdo): string
 {
     $d = kontingent_indstilling($pdo, 'kontingent_traekdato', KONTINGENT_STANDARD_DATO);
@@ -128,21 +252,10 @@ function kontingent_traekdato(PDO $pdo): string
     return preg_match('/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/', $d) ? $d : KONTINGENT_STANDARD_DATO;
 }
 
-/** Trækdatoen i et bestemt år som "ÅÅÅÅ-MM-DD". 29. februar bliver 28. i ikke-skudår. */
-function kontingent_traekdag(PDO $pdo, int $aar): string
-{
-    [$m, $d] = array_map('intval', explode('-', kontingent_traekdato($pdo)));
-    $d = min($d, (int)date('t', mktime(0, 0, 0, $m, 1, $aar)));
-
-    return sprintf('%04d-%02d-%02d', $aar, $m, $d);
-}
-
-/** Næste trækdag fra i dag (i dag tæller med). */
+/** Næste trækdag fra i dag (i dag tæller med), uanset termin. */
 function kontingent_naeste_traekdag(PDO $pdo): string
 {
-    $iaar = kontingent_traekdag($pdo, (int)date('Y'));
-
-    return $iaar >= date('Y-m-d') ? $iaar : kontingent_traekdag($pdo, (int)date('Y') + 1);
+    return kontingent_traek_efter($pdo, date('Y-m-d'))[2];
 }
 
 /** 125000 øre → "1.250,00 kr." */
@@ -196,13 +309,14 @@ function kontingent_betalinger(PDO $pdo, string $husstand): array
     return $stmt->fetchAll();
 }
 
-/** Er årets kontingent betalt med kort for husstanden? */
-function kontingent_betalt(PDO $pdo, string $husstand, int $aar): bool
+/** Er terminen betalt for husstanden (med kort eller via bank, alene eller som hele året)? */
+function kontingent_betalt(PDO $pdo, string $husstand, int $aar, int $termin): bool
 {
     $stmt = $pdo->prepare(
-        "SELECT 1 FROM kontingent_betaling WHERE husstand = :h AND aar = :a AND status = 'betalt' LIMIT 1"
+        "SELECT 1 FROM kontingent_betaling
+          WHERE husstand = :h AND aar = :a AND status = 'betalt' AND termin IN (0, :t) LIMIT 1"
     );
-    $stmt->execute([':h' => $husstand, ':a' => $aar]);
+    $stmt->execute([':h' => $husstand, ':a' => $aar, ':t' => $termin]);
 
     return (bool)$stmt->fetchColumn();
 }
@@ -212,9 +326,9 @@ function kontingent_betalt(PDO $pdo, string $husstand, int $aar): bool
 // ---------------------------------------------------------------------------
 
 /**
- * Det, der skal til for at regne status for alle husstande: hvem har
- * betalt i år, hvem har et aktivt kort, fristen og dage siden fristen.
- * Hentes én gang pr. forespørgsel.
+ * Det, der skal til for at regne status for alle husstande: hvilke
+ * terminer hver husstand har betalt i år, hvem har et aktivt kort, og
+ * årets trækdage. Hentes én gang pr. forespørgsel.
  */
 function kontingent_statusdata(PDO $pdo): array
 {
@@ -226,16 +340,15 @@ function kontingent_statusdata(PDO $pdo): array
 
     $aar = (int)date('Y');
     $stmt = $pdo->prepare(
-        "SELECT husstand, metode, afgjort_at FROM kontingent_betaling WHERE aar = :aar AND status = 'betalt'"
+        "SELECT husstand, termin, metode, afgjort_at FROM kontingent_betaling
+          WHERE aar = :aar AND status = 'betalt' ORDER BY id"
     );
     $stmt->execute([':aar' => $aar]);
     $betalt = [];
 
     foreach ($stmt->fetchAll() as $r) {
-        $betalt[$r['husstand']] = $r;
+        $betalt[$r['husstand']][(int)$r['termin']] = $r;
     }
-
-    $frist = kontingent_traekdag($pdo, $aar);
 
     return $cache = [
         'aar' => $aar,
@@ -244,31 +357,50 @@ function kontingent_statusdata(PDO $pdo): array
             $pdo->query("SELECT husstand FROM kontingent_aftale WHERE status = 'aktiv'")->fetchAll(PDO::FETCH_COLUMN),
             true
         ),
-        'frist' => $frist,
-        'dage_over' => (int)floor((strtotime(date('Y-m-d')) - strtotime($frist)) / 86400),
+        'terminer' => kontingent_termindage($pdo, $aar),
+        'i_dag' => date('Y-m-d'),
     ];
 }
 
 /**
  * Husstandens kontingentstatus for i år som [klasse, tekst, forklaring]:
- *   ok    grøn   betalt (i overgangsår: alle)
- *   kort  blå    kort tilmeldt, ikke trukket endnu, under 14 dage over fristen
+ *   ok    grøn   hele året betalt, eller alle terminer, der er forfaldet
+ *               (i overgangsår: alle)
+ *   kort  blå    kort tilmeldt, terminen ikke trukket endnu, under 14 dage over fristen
  *   nej   grå    ikke betalt, under 14 dage over fristen
  *   gul          ikke betalt, 14–20 dage over fristen
  *   roed         ikke betalt, 21 dage eller mere over fristen
  *
- * Betalingsfristen er årets trækdato. $data kommer fra kontingent_statusdata().
+ * Fristen er den første ubetalte termins trækdato. $data kommer fra
+ * kontingent_statusdata().
  */
 function kontingent_status(array $data, string $husstand): array
 {
     $aar = $data['aar'];
-    $b = $data['betalt'][$husstand] ?? null;
+    $betalt = $data['betalt'][$husstand] ?? [];
     $kort = isset($data['kort'][$husstand]);
-    $over = $data['dage_over'];
+    $dato = static fn(string $d): string => date('d-m-Y', strtotime($d));
+    $hvordan = static fn(array $b): string => ($b['metode'] === 'bank' ? 'via bank' : 'med kort')
+        . ($b['afgjort_at'] ? ' ' . date('d-m-Y', strtotime((string)$b['afgjort_at'])) : '');
 
-    if ($b !== null) {
-        return ['ok', 'Betalt', 'Kontingent ' . $aar . ' betalt ' . ($b['metode'] === 'bank' ? 'via bank' : 'med kort')
-            . ($b['afgjort_at'] ? ' ' . date('d-m-Y', strtotime((string)$b['afgjort_at'])) : '')];
+    if (isset($betalt[0])) {
+        return ['ok', 'Betalt', 'Kontingent for hele ' . $aar . ' betalt ' . $hvordan($betalt[0])];
+    }
+
+    // Første termin, der ikke er betalt, og de terminer, der er.
+    $aaben = null;
+    $dele = [];
+
+    foreach ($data['terminer'] as $t => $dag) {
+        if (isset($betalt[$t])) {
+            $dele[] = kontingent_termin_navn($t) . ' betalt ' . $hvordan($betalt[$t]);
+        } elseif ($aaben === null) {
+            $aaben = $t;
+        }
+    }
+
+    if ($aaben === null) {
+        return ['ok', 'Betalt', 'Kontingent ' . $aar . ': ' . implode(', ', $dele)];
     }
 
     // Overgangsår: alle regnes som betalt — kontingentet er opkrævet på
@@ -278,7 +410,17 @@ function kontingent_status(array $data, string $husstand): array
             . ($kort ? '. Kort tilmeldt — første træk ' . KONTINGENT_FOERSTE_KORTAAR . '.' : '.')];
     }
 
-    $frist = 'Betalingsfrist ' . date('d-m-Y', strtotime($data['frist']));
+    $fristDag = $data['terminer'][$aaben];
+    $over = (int)floor((strtotime($data['i_dag']) - strtotime($fristDag)) / 86400);
+    $navn = kontingent_termin_navn($aaben, $aar);
+    $foer = $dele ? implode(', ', $dele) . '. ' : '';
+
+    // Betalt alt, der er forfaldet — næste termin er ikke nået endnu.
+    if ($over < 0 && $dele !== []) {
+        return ['ok', 'Betalt', $foer . ucfirst($navn) . ($kort ? ' trækkes ' : ' forfalder ') . $dato($fristDag) . '.'];
+    }
+
+    $frist = $foer . 'Betalingsfrist for ' . $navn . ' ' . $dato($fristDag);
 
     if ($over >= KONTINGENT_ROED_DAGE) {
         return ['roed', 'Ikke betalt', $frist . ' — ' . $over . ' dage over'];
@@ -289,7 +431,7 @@ function kontingent_status(array $data, string $husstand): array
     }
 
     return $kort
-        ? ['kort', 'Kort tilmeldt', 'Kortet trækkes ' . date('d-m-Y', strtotime($data['frist'])) . ($over >= 0 ? ' (trækkes nu)' : '')]
+        ? ['kort', 'Kort tilmeldt', $foer . 'Kortet trækkes for ' . $navn . ' ' . $dato($fristDag) . ($over >= 0 ? ' (trækkes nu)' : '')]
         : ['nej', 'Ikke betalt', $frist . ($over >= 0 ? ' — ' . $over . ' dage over' : '')];
 }
 
@@ -347,7 +489,8 @@ function kontingent_tilmeld(PDO $pdo, array $hus, array $bruger, string $base, s
     $pdo->prepare('UPDATE kontingent_aftale SET qp_id = :q WHERE id = :id')->execute([':q' => $qpId, ':id' => $id]);
 
     $link = qp_kald('PUT', '/subscriptions/' . $qpId . '/link', [
-        'amount' => $beloeb,
+        // Beløbet for ét træk (en termin) — det, kortet godkendes til.
+        'amount' => kontingent_termin_beloeb($beloeb, 1),
         'language' => 'da',
         'continue_url' => $base . '/kontingent.php?retur=ok',
         'cancel_url' => $base . '/kontingent.php?retur=annulleret',
@@ -513,15 +656,16 @@ function kontingent_luk_aftale(PDO $pdo, array $aftale, string $status, string $
 }
 
 // ---------------------------------------------------------------------------
-// Det årlige træk
+// Det halvårlige træk
 // ---------------------------------------------------------------------------
 
 /**
- * Kører hver morgen. Gør noget, når trækdatoen er nået:
+ * Kører hver morgen:
  *   1. Slår betalinger op, der har ventet over 15 minutter på svar.
- *   2. Trækker årets kontingent på hver aktiv aftale, der var aktiv før
- *      trækdagen, og hvor husstanden ikke allerede har betalt eller har
- *      en betaling i gang for året.
+ *   2. For hver af årets terminer, hvis trækdag er nået: trækker terminens
+ *      beløb på hver aktiv aftale, der var aktiv før trækdagen, og hvor
+ *      husstanden ikke allerede har betalt terminen (eller hele året) eller
+ *      har en betaling i gang for den.
  *
  * Returnerer en opsummering til loggen i GitHub Actions.
  */
@@ -550,40 +694,43 @@ function kontingent_koersel(PDO $pdo, string $base): array
         }
     }
 
-    // 2. Årets træk.
+    // 2. Terminer, hvis trækdag er nået i år.
     $aar = (int)date('Y');
-    $traekdag = kontingent_traekdag($pdo, $aar);
     $ud['aar'] = $aar;
+    $naaet = array_filter(kontingent_termindage($pdo, $aar), static fn(string $d): bool => $d <= date('Y-m-d'));
 
-    if (date('Y-m-d') < $traekdag) {
-        $ud['besked'] = 'Trækdagen (' . $traekdag . ') er ikke nået.';
+    if ($naaet === []) {
+        $ud['besked'] = 'Første trækdag (' . kontingent_termindage($pdo, $aar)[1] . ') er ikke nået.';
 
         return $ud;
     }
 
     $aftaler = $pdo->query("SELECT * FROM kontingent_aftale WHERE status = 'aktiv' ORDER BY id")->fetchAll();
 
-    foreach ($aftaler as $a) {
-        // Tilmeldt efter trækdagen: først næste år — medmindre husstanden
-        // allerede var i gang i år (fx skiftede kort efter et afvist træk).
-        if ($a['aktiv_at'] >= $traekdag . ' 00:00:00' && !kontingent_har_forsoeg($pdo, $a['husstand'], $aar)) {
-            continue;
+    foreach ($naaet as $termin => $traekdag) {
+        foreach ($aftaler as $a) {
+            // Tilmeldt efter trækdagen: først næste termin — medmindre
+            // husstanden allerede var i gang med terminen (fx skiftede kort
+            // efter et afvist træk).
+            if ($a['aktiv_at'] >= $traekdag . ' 00:00:00' && !kontingent_har_forsoeg($pdo, $a['husstand'], $aar, $termin)) {
+                continue;
+            }
+
+            if (!kontingent_skal_traekkes($pdo, $a, $aar, $termin)) {
+                continue;
+            }
+
+            // Husstandens eget beløb, hvis bestyrelsen har sat et — ellers
+            // foreningens. Er det 0 (ikke sat), trækkes der intet.
+            $beloeb = kontingent_termin_beloeb(kontingent_beloeb_hus($pdo, $a['husstand']), $termin);
+
+            if ($beloeb <= 0) {
+                continue;
+            }
+
+            $svar = kontingent_traek($pdo, $a, $aar, $termin, $beloeb, $base);
+            $svar ? $ud['trukket']++ : $ud['fejl']++;
         }
-
-        if (!kontingent_skal_traekkes($pdo, $a, $aar)) {
-            continue;
-        }
-
-        // Husstandens eget beløb, hvis bestyrelsen har sat et — ellers
-        // foreningens. Er det 0 (ikke sat), trækkes der intet.
-        $beloeb = kontingent_beloeb_hus($pdo, $a['husstand']);
-
-        if ($beloeb <= 0) {
-            continue;
-        }
-
-        $svar = kontingent_traek($pdo, $a, $aar, $beloeb, $base);
-        $svar ? $ud['trukket']++ : $ud['fejl']++;
     }
 
     $ud['besked'] = 'Færdig.';
@@ -591,31 +738,35 @@ function kontingent_koersel(PDO $pdo, string $base): array
     return $ud;
 }
 
-/** Har husstanden et træk (uanset udfald) for året? */
-function kontingent_har_forsoeg(PDO $pdo, string $husstand, int $aar): bool
+/** Har husstanden et træk (uanset udfald) for terminen? */
+function kontingent_har_forsoeg(PDO $pdo, string $husstand, int $aar, int $termin): bool
 {
-    $stmt = $pdo->prepare('SELECT 1 FROM kontingent_betaling WHERE husstand = :h AND aar = :a LIMIT 1');
-    $stmt->execute([':h' => $husstand, ':a' => $aar]);
+    $stmt = $pdo->prepare('SELECT 1 FROM kontingent_betaling WHERE husstand = :h AND aar = :a AND termin = :t LIMIT 1');
+    $stmt->execute([':h' => $husstand, ':a' => $aar, ':t' => $termin]);
 
     return (bool)$stmt->fetchColumn();
 }
 
 /**
- * Skal aftalen trækkes for året nu? Nej, hvis husstanden har betalt eller
- * har et træk i gang, eller hvis netop dette kort er afvist
- * KONTINGENT_FORSOEG gange (et nyt kort starter forfra).
+ * Skal aftalen trækkes for terminen nu? Nej, hvis husstanden har betalt
+ * terminen eller hele året, har et træk i gang for den, eller hvis netop
+ * dette kort er afvist KONTINGENT_FORSOEG gange for terminen (et nyt kort
+ * starter forfra).
  */
-function kontingent_skal_traekkes(PDO $pdo, array $aftale, int $aar): bool
+function kontingent_skal_traekkes(PDO $pdo, array $aftale, int $aar, int $termin): bool
 {
     $stmt = $pdo->prepare(
         "SELECT
             SUM(status IN ('betalt', 'afventer')) AS faerdig,
-            SUM(status = 'afvist' AND aftale_id = :id) AS afvist,
-            MAX(CASE WHEN status = 'afvist' AND aftale_id = :id2 THEN afgjort_at END)
+            SUM(status = 'afvist' AND aftale_id = :id AND termin = :t1) AS afvist,
+            MAX(CASE WHEN status = 'afvist' AND aftale_id = :id2 AND termin = :t2 THEN afgjort_at END)
                 > NOW() - INTERVAL " . KONTINGENT_PAUSE_DAGE . " DAY AS for_tidligt
-           FROM kontingent_betaling WHERE husstand = :h AND aar = :a"
+           FROM kontingent_betaling WHERE husstand = :h AND aar = :a AND termin IN (0, :t3)"
     );
-    $stmt->execute([':id' => (int)$aftale['id'], ':id2' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':a' => $aar]);
+    $stmt->execute([
+        ':id' => (int)$aftale['id'], ':id2' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':a' => $aar,
+        ':t1' => $termin, ':t2' => $termin, ':t3' => $termin,
+    ]);
     $r = $stmt->fetch() ?: [];
 
     return (int)($r['faerdig'] ?? 0) === 0
@@ -623,15 +774,15 @@ function kontingent_skal_traekkes(PDO $pdo, array $aftale, int $aar): bool
         && !(int)($r['for_tidligt'] ?? 0);
 }
 
-/** Trækker ét års kontingent på en aftale. Returnerer true, hvis QuickPay tog imod. */
-function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string $base): bool
+/** Trækker én termins kontingent på en aftale. Returnerer true, hvis QuickPay tog imod. */
+function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $termin, int $beloeb, string $base): bool
 {
     $pdo->prepare(
-        'INSERT INTO kontingent_betaling (aftale_id, husstand, adresse, aar, beloeb, test)
-         VALUES (:a, :h, :adr, :aar, :b, :t)'
+        'INSERT INTO kontingent_betaling (aftale_id, husstand, adresse, aar, termin, beloeb, test)
+         VALUES (:a, :h, :adr, :aar, :t, :b, :test)'
     )->execute([
         ':a' => (int)$aftale['id'], ':h' => $aftale['husstand'], ':adr' => $aftale['adresse'], ':aar' => $aar,
-        ':b' => $beloeb, ':t' => (int)$aftale['test'],
+        ':t' => $termin, ':b' => $beloeb, ':test' => (int)$aftale['test'],
     ]);
     $id = (int)$pdo->lastInsertId();
 
@@ -648,7 +799,9 @@ function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string
             "UPDATE kontingent_betaling SET status = 'afvist', afgjort_at = NOW(), fejl = :f WHERE id = :id"
         )->execute([':f' => mb_substr($svar['fejl'], 0, 255), ':id' => $id]);
 
-        kontingent_maaske_skriv_om_afvist($pdo, ['id' => $id, 'husstand' => $aftale['husstand'], 'aar' => $aar, 'aftale_id' => $aftale['id']]);
+        kontingent_maaske_skriv_om_afvist($pdo, [
+            'id' => $id, 'husstand' => $aftale['husstand'], 'aar' => $aar, 'termin' => $termin, 'aftale_id' => $aftale['id'],
+        ]);
 
         return false;
     }
@@ -667,41 +820,49 @@ function kontingent_traek(PDO $pdo, array $aftale, int $aar, int $beloeb, string
 // ---------------------------------------------------------------------------
 
 /**
- * Registrerer, at husstanden har betalt året via bank. Afvises, hvis året
- * allerede er betalt, eller et korttræk er i gang — så kunne husstanden
- * ende med at betale to gange.
+ * Registrerer, at husstanden har betalt via bank — for hele året ($termin
+ * 0) eller én termin. Afvises, hvis det allerede er betalt, eller et
+ * korttræk er i gang — så kunne husstanden ende med at betale to gange.
  *
  * Returnerer ['ok' => bool, 'fejl' => string].
  */
-function kontingent_registrer_bank(PDO $pdo, array $hus, int $aar, int $beloeb, string $hvem): array
+function kontingent_registrer_bank(PDO $pdo, array $hus, int $aar, int $termin, int $beloeb, string $hvem): array
 {
     if ($beloeb <= 0) {
         return ['ok' => false, 'fejl' => 'Skriv det beløb, der er betalt.'];
     }
 
+    if ($termin < 0 || $termin > KONTINGENT_TERMINER) {
+        return ['ok' => false, 'fejl' => 'Vælg, hvad der er betalt for.'];
+    }
+
+    // Hele året støder mod alt i året; en termin mod sig selv og hele året.
     $stmt = $pdo->prepare(
-        "SELECT status, metode FROM kontingent_betaling
-          WHERE husstand = :h AND aar = :a AND status IN ('betalt', 'afventer') LIMIT 1"
+        "SELECT status, metode, termin FROM kontingent_betaling
+          WHERE husstand = :h AND aar = :a AND status IN ('betalt', 'afventer')
+            AND (:t1 = 0 OR termin IN (0, :t2))
+          ORDER BY status = 'betalt' DESC LIMIT 1"
     );
-    $stmt->execute([':h' => $hus['noegle'], ':a' => $aar]);
+    $stmt->execute([':h' => $hus['noegle'], ':a' => $aar, ':t1' => $termin, ':t2' => $termin]);
     $findes = $stmt->fetch();
 
     if ($findes && $findes['status'] === 'betalt') {
-        return ['ok' => false, 'fejl' => $hus['adresse'] . ' har allerede betalt for ' . $aar
+        return ['ok' => false, 'fejl' => $hus['adresse'] . ' har allerede betalt for '
+            . kontingent_termin_navn((int)$findes['termin'], $aar)
             . ($findes['metode'] === 'kort' ? ' med kort.' : ' (registreret før).')];
     }
 
     if ($findes) {
-        return ['ok' => false, 'fejl' => 'Kortet for ' . $hus['adresse'] . ' er ved at blive trukket for ' . $aar
-            . '. Vent, til trækket er afgjort.'];
+        return ['ok' => false, 'fejl' => 'Kortet for ' . $hus['adresse'] . ' er ved at blive trukket for '
+            . kontingent_termin_navn((int)$findes['termin'], $aar) . '. Vent, til trækket er afgjort.'];
     }
 
     $pdo->prepare(
         "INSERT INTO kontingent_betaling
-            (aftale_id, husstand, adresse, aar, beloeb, metode, status, afgjort_at, registreret_af)
-         VALUES (NULL, :h, :adr, :a, :b, 'bank', 'betalt', NOW(), :hvem)"
+            (aftale_id, husstand, adresse, aar, termin, beloeb, metode, status, afgjort_at, registreret_af)
+         VALUES (NULL, :h, :adr, :a, :t, :b, 'bank', 'betalt', NOW(), :hvem)"
     )->execute([
-        ':h' => $hus['noegle'], ':adr' => $hus['adresse'], ':a' => $aar, ':b' => $beloeb,
+        ':h' => $hus['noegle'], ':adr' => $hus['adresse'], ':a' => $aar, ':t' => $termin, ':b' => $beloeb,
         ':hvem' => mb_substr($hvem, 0, 255),
     ]);
 
@@ -753,17 +914,18 @@ function kontingent_send_kvittering(PDO $pdo, int $betalingId): void
     $beloeb = kontingent_kr((int)$b['beloeb']);
     $kort = $b['kort'] !== '' ? ' på ' . $b['kort'] : '';
     $link = admin_base_url() . '/kontingent.php';
-    $emne = 'Kvittering: kontingent ' . $b['aar'] . ' — ' . $b['adresse'];
+    $periode = kontingent_termin_navn((int)$b['termin'], (int)$b['aar']);
+    $emne = 'Kvittering: kontingent ' . $periode . ' — ' . $b['adresse'];
 
     $tekst = $hilsen . "\n\n"
-        . 'Tak! Vi har trukket kontingentet for ' . $b['aar'] . ' for ' . $b['adresse']
+        . 'Tak! Vi har trukket kontingentet for ' . $periode . ' for ' . $b['adresse']
         . ': ' . $beloeb . $kort . ".\n\n"
         . 'Ordrenummer: ' . kontingent_ordre_betaling((int)$b['id']) . "\n\n"
         . "Du kan se dine betalinger og afmelde kortet her:\n" . $link . "\n\n"
         . "Venlig hilsen\nBestyrelsen\nGrundejerforeningen Hesselbjerg Nord";
 
     $html = mail_brev_html($emne, $hilsen, [
-        'Tak! Vi har trukket kontingentet for <b>' . $e((string)$b['aar']) . '</b> for <b>' . $e($b['adresse']) . '</b>.',
+        'Tak! Vi har trukket kontingentet for <b>' . $e($periode) . '</b> for <b>' . $e($b['adresse']) . '</b>.',
         '<span style="display:block;background:#eef6ee;border:1px solid #b9dcbf;border-radius:10px;padding:14px 16px;">'
             . '<b style="font-size:20px;">' . $e($beloeb) . '</b><br>'
             . $e(ltrim($kort . ' · ordre ' . kontingent_ordre_betaling((int)$b['id']), ' ·')) . '</span>',
@@ -781,9 +943,9 @@ function kontingent_send_kvittering(PDO $pdo, int $betalingId): void
 function kontingent_maaske_skriv_om_afvist(PDO $pdo, array $betaling): void
 {
     $stmt = $pdo->prepare(
-        "SELECT COUNT(*) FROM kontingent_betaling WHERE aftale_id = :id AND aar = :a AND status = 'afvist'"
+        "SELECT COUNT(*) FROM kontingent_betaling WHERE aftale_id = :id AND aar = :a AND termin = :t AND status = 'afvist'"
     );
-    $stmt->execute([':id' => (int)$betaling['aftale_id'], ':a' => (int)$betaling['aar']]);
+    $stmt->execute([':id' => (int)$betaling['aftale_id'], ':a' => (int)$betaling['aar'], ':t' => (int)$betaling['termin']]);
 
     if ((int)$stmt->fetchColumn() < KONTINGENT_FORSOEG) {
         return;
@@ -801,18 +963,19 @@ function kontingent_maaske_skriv_om_afvist(PDO $pdo, array $betaling): void
 
     $hilsen = $a['navn'] !== '' ? 'Kære ' . $a['navn'] : 'Kære medlem';
     $link = admin_base_url() . '/kontingent.php';
-    $emne = 'Kontingentet for ' . $betaling['aar'] . ' kunne ikke trækkes';
+    $periode = kontingent_termin_navn((int)$betaling['termin'], (int)$betaling['aar']);
+    $emne = 'Kontingentet for ' . $periode . ' kunne ikke trækkes';
     $kort = $a['kort'] !== '' ? $a['kort'] : 'dit kort';
 
     $tekst = $hilsen . "\n\n"
-        . 'Vi har forsøgt at trække kontingentet for ' . $betaling['aar'] . ' for ' . $a['adresse']
+        . 'Vi har forsøgt at trække kontingentet for ' . $periode . ' for ' . $a['adresse']
         . ' på ' . $kort . ', men betalingen blev afvist ' . KONTINGENT_FORSOEG . " gange.\n\n"
         . "Log ind og skift kort her, så trækker vi igen:\n" . $link . "\n\n"
         . "Venlig hilsen\nBestyrelsen\nGrundejerforeningen Hesselbjerg Nord";
 
     $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
     $html = mail_brev_html($emne, $hilsen, [
-        'Vi har forsøgt at trække kontingentet for <b>' . $e((string)$betaling['aar']) . '</b> for <b>'
+        'Vi har forsøgt at trække kontingentet for <b>' . $e($periode) . '</b> for <b>'
             . $e($a['adresse']) . '</b> på ' . $e($kort) . ', men betalingen blev afvist '
             . KONTINGENT_FORSOEG . ' gange.',
         'Log ind og skift kort, så trækker vi igen.',

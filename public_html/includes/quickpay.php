@@ -22,7 +22,7 @@
  * Kald, der bruges:
  *   POST /subscriptions                   opret kortaftale (order_id, currency, description)
  *   PUT  /subscriptions/{id}/link         betalingsvindue (amount, urls, language) → url
- *   POST /subscriptions/{id}/recurring    årets træk (amount, order_id, auto_capture)
+ *   POST /subscriptions/{id}/recurring    halvårets træk (amount, order_id, auto_capture)
  *                                         + header QuickPay-Callback-Url
  *   POST /subscriptions/{id}/cancel       luk kortaftale
  *   GET  /subscriptions/{id}, /payments/{id}  opslag, når callbacken ikke er kommet

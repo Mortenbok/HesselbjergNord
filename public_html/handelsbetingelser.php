@@ -21,7 +21,7 @@ $user = auth_user();
 $loggedIn = $user !== null;
 $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 $beloeb = kontingent_beloeb($pdo);
-$traekdato = kontingent_traekdato($pdo);
+$traekdatoer = kontingent_traekdatoer_tekst($pdo);
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -113,12 +113,12 @@ $traekdato = kontingent_traekdato($pdo);
       <p>Medlemmerne af <?php echo $e(FORENING_NAVN); ?> kan betale det årlige
         kontingent automatisk med betalingskort. Kortet tilmeldes i medlemsområdet
         (<a href="kontingent.php">kontingent.php</a>, kræver login), og kontingentet
-        trækkes derefter én gang om året.</p>
+        trækkes derefter to gange om året (halvårligt).</p>
       <?php echo betingelser_kortlogoer(); ?>
     </div>
 
     <div class="panel">
-      <?php echo betingelser_html($beloeb, $traekdato); ?>
+      <?php echo betingelser_html($beloeb, $traekdatoer); ?>
     </div>
   </div>
 

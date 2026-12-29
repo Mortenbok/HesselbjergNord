@@ -16,17 +16,7 @@ require_once __DIR__ . '/forening.php';
 require_once __DIR__ . '/kontingent.php';
 
 /** Versionen af betingelserne. Hæv den, når teksten ændres væsentligt. */
-const BETINGELSER_VERSION = '2026-12-04';
-
-/** "1. marts" ud fra trækdatoen "03-01". */
-function betingelser_traekdato_tekst(string $mmdd): string
-{
-    [$m, $d] = array_map('intval', explode('-', $mmdd));
-    $maaneder = ['', 'januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli',
-                 'august', 'september', 'oktober', 'november', 'december'];
-
-    return $d . '. ' . ($maaneder[$m] ?? '');
-}
+const BETINGELSER_VERSION = '2026-12-29';
 
 /** De kort, der tages imod, som små mærker (inline-SVG). */
 function betingelser_kortlogoer(): string
@@ -72,15 +62,16 @@ function betingelser_css(): string
 }
 
 /**
- * Selve betingelserne som HTML. $beloeb i øre (0 = ikke fastsat endnu),
- * $traekdato som "MM-DD".
+ * Selve betingelserne som HTML. $beloeb er årets kontingent i øre (0 = ikke
+ * fastsat endnu), $datoer trækdatoerne som tekst ("1. marts og 1. september",
+ * fra kontingent_traekdatoer_tekst()).
  */
-function betingelser_html(int $beloeb, string $traekdato): string
+function betingelser_html(int $beloeb, string $datoer): string
 {
     $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
     $k = forening_kontakt();
     $pris = $beloeb > 0 ? kontingent_kr($beloeb) : 'det beløb, generalforsamlingen fastsætter';
-    $dato = betingelser_traekdato_tekst($traekdato);
+    $halvt = $beloeb > 0 ? kontingent_kr(kontingent_termin_beloeb($beloeb, 1)) : 'halvdelen af årets kontingent';
     $tel = $k['telefon'] !== '' ? $k['telefon'] : '';
 
     $h = '<div class="betingelser">';
@@ -100,17 +91,18 @@ function betingelser_html(int $beloeb, string $traekdato): string
         . 'betalingen dækker medlemskabet for det pågældende år.</p>';
 
     $h .= '<h3>Pris</h3>'
-        . '<p><b>' . $e($pris) . ' pr. år pr. husstand</b>, i danske kroner (DKK). Der lægges '
+        . '<p><b>' . $e($pris) . ' pr. år pr. husstand</b>, i danske kroner (DKK), betalt med '
+        . $e($halvt) . ' hvert halve år. Der lægges '
         . 'ingen gebyrer oven i. Ændrer generalforsamlingen kontingentet, står det nye beløb '
         . 'på kontingentsiden, før det trækkes.</p>';
 
     $h .= '<h3>Sådan trækkes der</h3><ul>'
         . '<li><b>Der trækkes 0 kr. ved tilmeldingen.</b> Din bank kan vise en kortvarig kontrol '
         . 'af kortet; den bliver ikke trukket.</li>'
-        . '<li>Kontingentet trækkes automatisk <b>én gang om året, den ' . $e($dato) . '</b>. '
-        . 'Første træk er på den første trækdato efter tilmeldingen.</li>'
-        . '<li>Trækdatoen er også betalingsfristen.</li>'
-        . '<li>Ét kort dækker hele husstanden, og samme husstand trækkes aldrig to gange for samme år.</li>'
+        . '<li>Kontingentet trækkes automatisk <b>to gange om året (halvårligt), den ' . $e($datoer) . '</b>, '
+        . 'med ' . $e($halvt) . ' ad gangen. Første træk er på den første trækdato efter tilmeldingen.</li>'
+        . '<li>Hver trækdato er også betalingsfristen for det halvår.</li>'
+        . '<li>Ét kort dækker hele husstanden, og samme husstand trækkes aldrig to gange for samme halvår.</li>'
         . '<li>Bliver et træk afvist, prøver vi op til ' . KONTINGENT_FORSOEG . ' gange med '
         . KONTINGENT_PAUSE_DAGE . ' dages mellemrum og skriver derefter til dig.</li>'
         . '</ul>';

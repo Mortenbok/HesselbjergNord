@@ -251,15 +251,20 @@ de nye navne blev set første gang.
 
 ### Kontingent med kort (QuickPay)
 
+Kontingentet trækkes **halvårligt**: halvdelen af årets beløb på trækdatoen
+(standard 1. marts) og halvdelen seks måneder senere (1. september). Året er
+delt i terminer (`kontingent_betaling.termin` 1 og 2; 0 = hele året, kun via
+bank). Antallet styres af `KONTINGENT_TERMINER` i `includes/kontingent.php`.
+
 | Regel | Hvorfor |
 |---|---|
 | **Én kortaftale pr. husstand** (vedtægternes § 2: kontingent pr. ejendom) | En ny tilmelding (nyt kort, ny ejer) afløser den gamle, når kortet er godkendt |
 | **Tilmelding trækker ingen penge** — første træk er på første trækdato efter tilmelding | Så ingen betaler dobbelt i et år, hvor de allerede har betalt på anden vis |
-| **Trækdatoen er også betalingsfristen.** Beløb og dato sættes på admin | Bestyrelsen kan rette efter generalforsamlingen uden at røre koden |
+| **Hver trækdato er også betalingsfristen for sit halvår.** Årsbeløb og første trækdato sættes på admin; andet træk er 6 måneder efter | Bestyrelsen kan rette efter generalforsamlingen uden at røre koden |
 | **En husstand kan have sit eget beløb**, sat under Ret (`kontingent_husstand`). Ellers gælder foreningens. 0 kr. = fritaget | Det er husstandens beløb, der vises og trækkes på kortet (`kontingent_beloeb_hus()`) |
-| **Aldrig to træk for samme husstand og år** | Kørslen tjekker betalt/i gang før hvert træk og kører under en databaselås |
+| **Aldrig to træk for samme husstand og halvår** | Kørslen tjekker betalt/i gang før hvert træk og kører under en databaselås |
 | **Afvist kort prøves 3 gange med 3 dages mellemrum**, derefter mail til medlemmet | Et nyt kort starter forfra |
-| **Betaling via bank** registreres af kassereren på Ret-siden | Året tæller som betalt, og kortet trækkes ikke |
+| **Betaling via bank** registreres af kassereren på Ret-siden — for hele året eller ét halvår | Perioden tæller som betalt, og kortet trækkes ikke for den |
 | **Kvittering på mail** ved hver kortbetaling | |
 
 **Status pr. husstand** (boksen på admin og Ret — samme regler ét sted:
@@ -267,9 +272,9 @@ de nye navne blev set første gang.
 
 | Farve | Betydning |
 |---|---|
-| 🟢 Betalt | Betalt i år (kort eller bank). I overgangsåret **2026** regnes alle som betalt |
+| 🟢 Betalt | Hele året betalt, eller alle halvår, der er forfaldet (kort eller bank). I overgangsåret **2026** regnes alle som betalt |
 | 🔵 Kort tilmeldt | Kort tilmeldt, ikke trukket endnu |
-| ⚪ Ikke betalt | Under 14 dage over fristen |
+| ⚪ Ikke betalt | Under 14 dage over fristen (fristen = første ubetalte halvårs trækdato) |
 | 🟡 Ikke betalt | 14–20 dage over fristen |
 | 🔴 Ikke betalt | 21 dage eller mere over fristen |
 
@@ -282,8 +287,9 @@ de nye navne blev set første gang.
    medlemmet til QuickPays betalingsvindue. Det samme gælder *Skift kort*.
 2. Kortet godkendes (MitID/bankens app). QuickPay kalder `kontingent-callback.php`
    → aftalen bliver aktiv. Foreningen gemmer kun fx "Visa •••• 0008".
-3. Hver morgen kalder GitHub Actions `kontingent-traek.php`. Er trækdatoen nået,
-   beder siden QuickPay om at trække årets beløb på hver aktiv aftale.
+3. Hver morgen kalder GitHub Actions `kontingent-traek.php`. Er et halvårs
+   trækdato nået, beder siden QuickPay om at trække halvårets beløb på hver
+   aktiv aftale.
 4. QuickPay svarer via callback → betalingen står som betalt/afvist, og
    medlemmet får kvittering.
 
@@ -555,7 +561,7 @@ hvis trækdatoen er sat til i går. Gør sådan:
 3. GitHub → Actions → *Kontingent* → *Run workflow*. Loggen skal vise `"trukket":1`.
 4. Tjek: betalingen står som *Betalt* på `kontingent.php`, kvitteringen er kommet
    på mail, og betalingen findes i QuickPay Manager med det rigtige beløb
-   (fx 1.250,00 DKK — ikke 12,50 eller 125.000).
+   (halvdelen af årets kontingent, fx 300,00 DKK — ikke 3,00 eller 30.000).
 5. Prøv et afvist træk med `1000 0000 0000 0065` (skift kort → kør igen). Efter
    3 afvisninger med 3 dages mellemrum får medlemmet en mail.
 6. **Sæt trækdatoen tilbage** til den rigtige dato på admin.
@@ -594,7 +600,7 @@ har tilmeldt kort.
 |---|---|---|
 | `deploy.yml` | Ved push til `main` (eller i hånden, evt. som prøvekørsel) | Lægger `public_html/` op med FTP. Springer `uploads/`, `bestyrelse/` og `config.local.php` over |
 | `ejertjek.yml` | Den 10. i hver måned kl. 04 UTC | Henter ejernavne fra gammelt.ois.dk i omgange |
-| `kontingent.yml` | Hver morgen kl. 04 UTC | Trækker kontingent, når trækdatoen er nået. Gør intet uden `KONTINGENT_TOKEN` |
+| `kontingent.yml` | Hver morgen kl. 04 UTC | Trækker halvårets kontingent, når en trækdato er nået. Gør intet uden `KONTINGENT_TOKEN` |
 
 ---
 
@@ -663,6 +669,7 @@ Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
 | **BFE** | Bestemt Fast Ejendom — ejendommens nummer, bruges til OIS-opslag |
 | **OIS** | Den offentlige informationsserver med ejeroplysninger |
 | **Kortaftale** | Et abonnement hos QuickPay: husstandens gemte kort |
-| **Trækdato** | Dagen, kontingentet trækkes hvert år — også betalingsfristen |
+| **Trækdato** | Dagen, et halvårs kontingent trækkes (1. marts og 1. september) — også betalingsfristen |
+| **Termin** | Et halvår: termin 1 og 2. En bankbetaling for hele året har termin 0 |
 | **Overgangsår** | 2026: alle regnes som betalt; første korttræk er i 2027 |
 | **Mæglerlink** | Personligt engangslink til en ejendomsmægler, gyldigt i 48 timer |

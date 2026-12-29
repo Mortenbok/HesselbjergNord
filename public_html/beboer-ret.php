@@ -95,6 +95,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($handling === 'kontingent-bank') {
             $aar = (int)($_POST['k_aar'] ?? 0);
+            $termin = (int)($_POST['k_termin'] ?? 0);
             $raa = str_replace(',', '.', str_replace(['.', ' ', 'kr'], '', trim((string)($_POST['k_beloeb'] ?? ''))));
 
             if ($aar < 2020 || $aar > (int)date('Y') + 1) {
@@ -105,9 +106,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $tilbage('Skriv det beløb, der er betalt, fx 1.250,00.', false);
             }
 
-            $svar = kontingent_registrer_bank($pdo, $hus, $aar, (int)round((float)$raa * 100), (string)$user['display_name']);
+            $svar = kontingent_registrer_bank($pdo, $hus, $aar, $termin, (int)round((float)$raa * 100), (string)$user['display_name']);
             $svar['ok']
-                ? $tilbage($hus['adresse'] . ' er registreret som betalt for ' . $aar . ' via bank.')
+                ? $tilbage($hus['adresse'] . ' er registreret som betalt for ' . kontingent_termin_navn($termin, $aar) . ' via bank.')
                 : $tilbage($svar['fejl'], false);
         }
 
@@ -130,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Kun betalinger på denne husstand.
             $b = kontingent_slet_bank($pdo, (int)($_POST['betaling_id'] ?? 0), $hus['noegle']);
             $b !== null
-                ? $tilbage('Bankbetalingen for ' . $b['aar'] . ' er fjernet.')
+                ? $tilbage('Bankbetalingen for ' . kontingent_termin_navn((int)$b['termin'], (int)$b['aar']) . ' er fjernet.')
                 : $tilbage('Betalingen blev ikke fundet.', false);
         }
 
@@ -352,16 +353,17 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
   }
   button.lille:hover { background: rgba(150,210,255,0.18); }
   .k-bank {
-    display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: end;
+    display: grid; grid-template-columns: 100px 140px 1fr auto; gap: 10px; align-items: end;
     padding: 14px 16px; border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14);
   }
   .k-bank .felt { gap: 5px; }
   /* Husstandens eget kontingent: ét felt og en knap. */
   .k-bank.k-eget { grid-template-columns: 1fr auto; margin-bottom: 16px; }
-  .k-bank input {
+  .k-bank input, .k-bank select {
     padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.26);
     background: rgba(255,255,255,0.08); color: #fff; font: inherit; font-size: 16px; width: 100%;
   }
+  .k-bank select option { color: #000; }
   @media (max-width: 620px) {
     .gitter { grid-template-columns: 1fr; }
     .k-bank { grid-template-columns: 1fr 1fr; }
@@ -553,7 +555,7 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
           <?php else: ?>
             Følger foreningens kontingent (<?php echo $e(kontingent_kr($kForening)); ?>, sættes på admin-siden).
           <?php endif; ?>
-          Det er dette beløb, der vises for husstanden og trækkes på et tilmeldt kort.
+          Det er dette beløb, der vises for husstanden, og halvdelen trækkes på et tilmeldt kort hvert halve år.
           Skriv foreningens beløb eller tøm feltet for at følge foreningens igen.</p>
 
         <?php if ($kAftale !== null): ?>
@@ -562,7 +564,7 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
               <b><?php echo $e($kAftale['kort'] !== '' ? $kAftale['kort'] : 'Betalingskort'); ?></b>
               <?php if ((int)$kAftale['test'] === 1): ?><span class="maerke afventer">testkort</span><?php endif; ?>
               <small>Tilmeldt af <?php echo $e($kAftale['navn']); ?> <?php echo $e(date('d-m-Y', strtotime((string)$kAftale['aktiv_at']))); ?>
-                · trækkes automatisk hvert år, næste gang <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?></small>
+                · trækkes automatisk hvert halve år, næste gang <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?></small>
             </div>
             <form method="post" data-bekraeft="Afmeld kortet for <?php echo $e($hus['adresse']); ?>? Så trækkes kontingentet ikke automatisk.">
               <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
@@ -579,11 +581,11 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
 
         <?php if ($kBetalinger): ?>
           <table class="k">
-            <thead><tr><th>År</th><th>Beløb</th><th>Betalt</th><th>Status</th><th>Dato</th><th></th></tr></thead>
+            <thead><tr><th>Periode</th><th>Beløb</th><th>Betalt</th><th>Status</th><th>Dato</th><th></th></tr></thead>
             <tbody>
               <?php foreach ($kBetalinger as $b): ?>
                 <tr>
-                  <td><b><?php echo (int)$b['aar']; ?></b></td>
+                  <td><b><?php echo $e(ucfirst(kontingent_termin_navn((int)$b['termin'], (int)$b['aar']))); ?></b></td>
                   <td><?php echo $e(kontingent_kr((int)$b['beloeb'])); ?></td>
                   <td><?php echo $b['metode'] === 'bank' ? 'via bank' : 'med kort'; ?>
                     <?php if ($b['metode'] === 'bank' && $b['registreret_af'] !== ''): ?>
@@ -597,7 +599,7 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
                   <td><?php echo $e(date('d-m-Y', strtotime((string)($b['afgjort_at'] ?? $b['created_at'])))); ?></td>
                   <td class="r">
                     <?php if ($b['metode'] === 'bank'): ?>
-                      <form method="post" data-bekraeft="Fjern bankbetalingen for <?php echo (int)$b['aar']; ?>? Så kan et tilmeldt kort blive trukket for året.">
+                      <form method="post" data-bekraeft="Fjern bankbetalingen for <?php echo $e(kontingent_termin_navn((int)$b['termin'], (int)$b['aar'])); ?>? Så kan et tilmeldt kort blive trukket for det.">
                         <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
                         <input type="hidden" name="id" value="<?php echo (int)$id; ?>">
                         <input type="hidden" name="betaling_id" value="<?php echo (int)$b['id']; ?>">
@@ -621,6 +623,15 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
             <input id="k_aar" name="k_aar" type="number" required min="2020" max="<?php echo (int)date('Y') + 1; ?>" value="<?php echo (int)date('Y'); ?>">
           </div>
           <div class="felt">
+            <label for="k_termin">For</label>
+            <select id="k_termin" name="k_termin">
+              <option value="0">Hele året</option>
+              <?php for ($t = 1; $t <= KONTINGENT_TERMINER; $t++): ?>
+                <option value="<?php echo $t; ?>"><?php echo $e(ucfirst(kontingent_termin_navn($t))); ?></option>
+              <?php endfor; ?>
+            </select>
+          </div>
+          <div class="felt">
             <label for="k_beloeb">Betalt via bank (kr.)</label>
             <input id="k_beloeb" name="k_beloeb" type="text" inputmode="decimal" required placeholder="fx 1.250,00"
                    value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>">
@@ -628,7 +639,8 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
           <button type="submit" name="handling" value="kontingent-bank" class="gem">Registrér som betalt</button>
         </form>
         <p class="hjaelp" style="margin-top:8px;">Har husstanden betalt ved bankoverførsel, så registrér det her.
-          Så tæller året som betalt, og et tilmeldt kort bliver ikke trukket for det år.</p>
+          Vælg, om det dækker hele året eller ét halvår. Så tæller det som betalt, og et tilmeldt
+          kort bliver ikke trukket for den periode.</p>
       </div>
     <?php endif; ?>
 

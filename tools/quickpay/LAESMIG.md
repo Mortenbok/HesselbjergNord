@@ -55,7 +55,7 @@ I trin 4 indtastes intet kort, så der trækkes intet. Abonnementet står
 bagefter som annulleret i QuickPay Manager med ordrenummer `hbnT…` —
 QuickPay sletter aldrig noget, men det gør ingen skade.
 
-Det årlige træk (`/recurring`) kan ikke prøves herfra, for det kræver et
+Det halvårlige træk (`/recurring`) kan ikke prøves herfra, for det kræver et
 godkendt kort. Det prøves med et testkort på siden — se
 "QuickPay — fra test til drift" i `README.md`.
 
@@ -81,10 +81,10 @@ bare de ser gyldige ud. Kilde: <https://learn.quickpay.net/tech-talk/appendixes/
 | Visa | `1000 0000 0000 0016` | Afvist ved tilmelding |
 | Visa | `1000 0000 0000 0024` | Kortet er udløbet |
 | Visa | `1000 0000 0000 0032` | Godkendt — capture afvises |
-| Visa | `1000 0000 0000 0065` | Godkendt ved tilmelding — det årlige træk afvises |
+| Visa | `1000 0000 0000 0065` | Godkendt ved tilmelding — det halvårlige træk afvises |
 | Visa | `1000 0000 0000 0073` | Kræver 3-D Secure |
 | Mastercard | `1000 0100 0000 0007` | Godkendt |
-| Mastercard | `1000 0100 0000 0064` | Godkendt ved tilmelding — det årlige træk afvises |
+| Mastercard | `1000 0100 0000 0064` | Godkendt ved tilmelding — det halvårlige træk afvises |
 | Dankort | `1000 0200 0000 0006` | Godkendt |
 | Visa/Dankort | `1000 0600 0000 0002` | Godkendt |
 

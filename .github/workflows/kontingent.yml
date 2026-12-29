@@ -1,8 +1,9 @@
-# Trækker det årlige kontingent på de kort, medlemmerne har tilmeldt via
+# Trækker kontingentet halvårligt på de kort, medlemmerne har tilmeldt via
 # QuickPay (kontingent.php).
 #
-# Kører hver morgen, men gør kun noget, når trækdatoen (sat på admin.php)
-# er nået. Den trækker aldrig samme husstand to gange for samme år, så det
+# Kører hver morgen, men gør kun noget, når en trækdato (1. marts og
+# 1. september som standard, sat på admin.php) er nået. Den trækker aldrig
+# samme husstand to gange for samme halvår, så det
 # er ufarligt at køre den igen i hånden: fanen "Actions" → "Kontingent" →
 # "Run workflow".
 #

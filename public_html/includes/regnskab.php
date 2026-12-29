@@ -847,7 +847,7 @@ function regnskab_synk_kontingent(PDO $pdo, string $hvem = 'automatisk'): int
     foreach ($stmt->fetchAll() as $b) {
         $svar = regnskab_bogfoer($pdo, [
             'dato' => date('Y-m-d', strtotime((string)$b['afgjort_at'])),
-            'tekst' => 'Kontingent ' . $b['aar'] . ' — ' . $b['husstand'] . ' (kort, ' . kontingent_ordre_betaling((int)$b['id']) . ')',
+            'tekst' => 'Kontingent ' . kontingent_termin_navn((int)$b['termin'], (int)$b['aar']) . ' — ' . $b['husstand'] . ' (kort, ' . kontingent_ordre_betaling((int)$b['id']) . ')',
             'beloeb' => (int)$b['beloeb'],
             'konto_id' => (int)$konto['id'],
             'beholdning_id' => (int)$kort['id'],

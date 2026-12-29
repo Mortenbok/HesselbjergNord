@@ -235,9 +235,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $oere = (int)round((float)$raa * 100);
         kontingent_gem_indstilling($pdo, 'kontingent_beloeb', (string)$oere, (string)$user['display_name']);
         kontingent_gem_indstilling($pdo, 'kontingent_traekdato', sprintf('%02d-%02d', $maaned, $dag), (string)$user['display_name']);
-        $tilbage('Kontingentet er sat til ' . kontingent_kr($oere) . ', og trækdatoen til '
-            . $dag . '. ' . ['', 'januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august',
-                'september', 'oktober', 'november', 'december'][$maaned] . '.', '', '', 'kontingent');
+        $tilbage('Kontingentet er sat til ' . kontingent_kr($oere) . ' om året, trukket halvårligt den '
+            . kontingent_traekdatoer_tekst($pdo) . '.', '', '', 'kontingent');
     }
 
     if ($handling === 'maegler-send') {
@@ -310,13 +309,14 @@ $kOversigt = [
     'mangler' => $antal['kontingent'],
 ];
 $kStmt = $pdo->prepare(
-    "SELECT a.adresse, a.navn, a.mail, a.kort, COUNT(*) AS forsoeg,
+    "SELECT a.adresse, a.navn, a.mail, a.kort, b.termin, COUNT(*) AS forsoeg,
             SUBSTRING_INDEX(GROUP_CONCAT(b.fejl ORDER BY b.id DESC SEPARATOR '\n'), '\n', 1) AS fejl
        FROM kontingent_betaling b JOIN kontingent_aftale a ON a.id = b.aftale_id
       WHERE b.aar = :aar AND b.status = 'afvist' AND a.status = 'aktiv'
         AND NOT EXISTS (SELECT 1 FROM kontingent_betaling x
-                         WHERE x.husstand = b.husstand AND x.aar = b.aar AND x.status IN ('betalt', 'afventer'))
-      GROUP BY a.id ORDER BY a.adresse"
+                         WHERE x.husstand = b.husstand AND x.aar = b.aar AND x.termin IN (0, b.termin)
+                           AND x.status IN ('betalt', 'afventer'))
+      GROUP BY a.id, b.termin ORDER BY a.adresse, b.termin"
 );
 $kStmt->execute([':aar' => $kAar]);
 $kAfviste = $kStmt->fetchAll();
@@ -767,7 +767,7 @@ $kAfviste = $kStmt->fetchAll();
             <span class="ov-tal"><?php echo count($kKortHuse); ?></span>
             <span class="ov-navn">kort tilmeldt</span>
             <span class="ov-under">næste træk <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?><?php
-              echo $kBeloeb > 0 ? ' · ' . $e(kontingent_kr($kBeloeb)) : ''; ?></span>
+              echo $kBeloeb > 0 ? ' · ' . $e(kontingent_kr(kontingent_termin_beloeb($kBeloeb, 1))) : ''; ?></span>
           </a>
           <a class="ov <?php echo $antal['ejer-forkert'] > 0 ? 'advar' : 'god'; ?>" href="admin.php?vis=ejer-forkert">
             <span class="ov-tal"><?php echo $antal['ejer-forkert']; ?></span>
@@ -986,7 +986,7 @@ $kAfviste = $kStmt->fetchAll();
       <h2 style="font-size:1.4rem;margin-bottom:8px;">Kontingent</h2>
       <p class="lead">Medlemmerne tilmelder husstandens kort på
         <a href="kontingent.php">kontingentsiden</a>, og kontingentet trækkes automatisk
-        på trækdatoen hvert år — én gang pr. husstand. Den enkelte husstands kort og
+        halvårligt — halvdelen den <?php echo $e(kontingent_traekdatoer_tekst($pdo)); ?>, én gang pr. husstand. Den enkelte husstands kort og
         betalinger — og registrering af betaling via bank — finder du under <b>Ret</b>.</p>
 
       <?php if (!qp_klar()): ?>
@@ -1013,7 +1013,7 @@ $kAfviste = $kStmt->fetchAll();
                  value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>" placeholder="fx 1.250,00">
         </div>
         <div>
-          <label for="k_dag">Trækdato og betalingsfrist hvert år</label>
+          <label for="k_dag">Første trækdato og betalingsfrist (andet træk 6 måneder efter)</label>
           <div style="display:flex;gap:8px;">
             <input id="k_dag" name="k_dag" type="number" min="1" max="31" required style="width:80px;"
                    value="<?php echo (int)substr($kDato, 3, 2); ?>">
@@ -1026,7 +1026,9 @@ $kAfviste = $kStmt->fetchAll();
         </div>
         <div class="send">
           <button type="submit" name="handling" value="kontingent-indstil" class="blaa">Gem beløb og dato</button>
-          <span class="smaat">Næste træk: <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?>.
+          <span class="smaat">Trækkes den <?php echo $e(kontingent_traekdatoer_tekst($pdo)); ?><?php
+            echo $kBeloeb > 0 ? ' med ' . $e(kontingent_kr(kontingent_termin_beloeb($kBeloeb, 1))) . ' ad gangen' : ''; ?>.
+            Næste træk: <?php echo $e(kontingent_dato(kontingent_naeste_traekdag($pdo))); ?>.
             Et nyt beløb gælder fra næste træk.</span>
         </div>
       </form>
@@ -1035,12 +1037,13 @@ $kAfviste = $kStmt->fetchAll();
         <h3 style="margin:20px 0 6px;font-size:1rem;">Afviste kort i <?php echo $kAar; ?></h3>
         <div class="tabel-rum">
           <table class="maeglere">
-            <thead><tr><th>Husstand</th><th>Kort</th><th>Forsøg</th><th>Seneste fejl</th></tr></thead>
+            <thead><tr><th>Husstand</th><th>Termin</th><th>Kort</th><th>Forsøg</th><th>Seneste fejl</th></tr></thead>
             <tbody>
               <?php foreach ($kAfviste as $a): ?>
                 <tr>
                   <td><a class="navn" style="color:#fff;" href="admin.php?s=<?php echo $e(rawurlencode($a['adresse'])); ?>"><?php echo $e($a['adresse']); ?></a>
                     <div class="detalje"><?php echo $e($a['navn']); ?> · <a href="mailto:<?php echo $e($a['mail']); ?>"><?php echo $e($a['mail']); ?></a></div></td>
+                  <td><?php echo $e(kontingent_termin_navn((int)$a['termin'])); ?></td>
                   <td><?php echo $e($a['kort']); ?></td>
                   <td><?php echo (int)$a['forsoeg']; ?> af <?php echo KONTINGENT_FORSOEG; ?></td>
                   <td><?php echo $e($a['fejl']); ?></td>

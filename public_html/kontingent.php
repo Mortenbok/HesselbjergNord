@@ -1,7 +1,7 @@
 <?php
 /**
  * Kontingent — medlemmet tilmelder husstandens kort, så kontingentet
- * trækkes automatisk én gang om året. Erstatter betalingsservice.html og
+ * trækkes automatisk to gange om året (halvårligt). Erstatter betalingsservice.html og
  * kontingent.html.
  *
  * Kortet skrives hos QuickPay, ikke her. Se includes/kontingent.php for
@@ -88,14 +88,12 @@ $aaben = qp_klar() && $beloeb > 0;
 $csrf = auth_csrf_token();
 
 // Hvornår trækkes det næste gang for denne husstand? Et kort, der
-// tilmeldes på selve trækdagen eller senere, trækkes først næste år.
-$iaar = kontingent_traekdag($pdo, (int)date('Y'));
-$naesteAar = kontingent_traekdag($pdo, (int)date('Y') + 1);
-$foersteTraek = $naeste === date('Y-m-d') ? $naesteAar : $naeste;
-
-if ($aftale !== null && $aftale['aktiv_at'] >= $iaar . ' 00:00:00') {
-    $foersteTraek = $naesteAar;
-}
+// tilmeldes på selve trækdagen, trækkes først ved næste termin. Et kort,
+// der var tilmeldt før i dag, trækkes også i dag, hvis i dag er en trækdag.
+$foerI = $aftale !== null && substr((string)$aftale['aktiv_at'], 0, 10) < date('Y-m-d');
+$foersteTraek = kontingent_traek_efter($pdo, date('Y-m-d'), $foerI)[2];
+$traekBeloeb = kontingent_termin_beloeb($beloeb, 1);
+$datoer = kontingent_traekdatoer_tekst($pdo);
 
 $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Afvist'];
 ?>
@@ -215,11 +213,12 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
     <div class="panel">
       <h1>Kontingent</h1>
       <p>Tilmeld husstandens betalingskort, så trækkes kontingentet automatisk
-        én gang om året. Du skal ikke huske at betale, og foreningen slipper for
+        to gange om året — halvdelen den <?php echo $e($datoer); ?>. Du skal ikke huske at betale, og foreningen slipper for
         at opkræve og rykke.</p>
 
       <div class="tal">
-        <div><b><?php echo $beloeb > 0 ? $e(kontingent_kr($beloeb)) : '—'; ?></b><span>kontingent pr. år pr. husstand</span></div>
+        <div><b><?php echo $beloeb > 0 ? $e(kontingent_kr($beloeb)) : '—'; ?></b><span>kontingent pr. år pr. husstand<?php
+          echo $beloeb > 0 ? ' — trækkes som ' . KONTINGENT_TERMINER . ' × ' . $e(kontingent_kr($traekBeloeb)) : ''; ?></span></div>
         <div><b><?php echo $e(kontingent_dato($naeste)); ?></b><span>næste trækdato</span></div>
         <?php if ($hus !== null): ?>
           <div><b><?php echo $e($hus['adresse']); ?></b><span>din husstand</span></div>
@@ -274,15 +273,15 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
           <li>Tryk på knappen. Du sendes til QuickPay, foreningens betalingsudbyder.</li>
           <li>Skriv dit kort, og godkend med MitID eller din banks app.</li>
           <li><b>Der trækkes ingen penge nu.</b> Første gang trækkes kontingentet
-            <?php echo $e(kontingent_dato($foersteTraek)); ?>, og derefter samme dato hvert år.</li>
+            <?php echo $e(kontingent_dato($foersteTraek)); ?>, og derefter hvert halve år (den <?php echo $e($datoer); ?>).</li>
         </ol>
         <?php echo betingelser_kortlogoer(); ?>
         <form method="post">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
           <label class="accepter"><input type="checkbox" name="accepter" value="1" required>
             <span>Jeg accepterer <a href="#betingelser">betingelserne for automatisk kortbetaling</a>:
-              <?php echo $beloeb > 0 ? $e(kontingent_kr($beloeb)) : 'kontingentet'; ?> trækkes hvert år
-              den <?php echo $e(betingelser_traekdato_tekst(kontingent_traekdato($pdo))); ?>, til jeg afmelder kortet.</span></label>
+              <?php echo $beloeb > 0 ? $e(kontingent_kr($traekBeloeb)) : 'halvdelen af kontingentet'; ?> trækkes hvert halve år
+              den <?php echo $e($datoer); ?>, til jeg afmelder kortet.</span></label>
           <button type="submit" name="handling" value="tilmeld" class="blaa" style="margin-top:14px;" <?php echo $aaben ? '' : 'disabled'; ?>>
             Tilmeld kort for <?php echo $e($hus['adresse']); ?>
           </button>
@@ -297,11 +296,11 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
       <div class="panel">
         <h2>Betalinger</h2>
         <table>
-          <thead><tr><th>År</th><th>Beløb</th><th>Status</th><th>Dato</th></tr></thead>
+          <thead><tr><th>Periode</th><th>Beløb</th><th>Status</th><th>Dato</th></tr></thead>
           <tbody>
             <?php foreach ($betalinger as $b): ?>
               <tr>
-                <td><?php echo (int)$b['aar']; ?></td>
+                <td><?php echo $e(ucfirst(kontingent_termin_navn((int)$b['termin'], (int)$b['aar']))); ?></td>
                 <td><?php echo $e(kontingent_kr((int)$b['beloeb'])); ?></td>
                 <td>
                   <span class="maerke <?php echo $e($b['status']); ?>"><?php echo $e($statusTekst[$b['status']] ?? $b['status']); ?></span>
@@ -331,7 +330,7 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
 
     <div class="panel" id="betingelser">
       <h2>Betingelser for kortbetaling</h2>
-      <?php echo betingelser_html($beloeb, kontingent_traekdato($pdo)); ?>
+      <?php echo betingelser_html($beloeb, $datoer); ?>
       <p class="smaat" style="margin-top:10px;">Betingelserne kan også læses uden login på
         <a href="handelsbetingelser.php">handelsbetingelser.php</a>.</p>
     </div>

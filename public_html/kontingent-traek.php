@@ -1,8 +1,8 @@
 <?php
 /**
- * Det årlige kontingenttræk. Startes hver morgen af GitHub Actions
- * (.github/workflows/kontingent.yml), men gør kun noget, når trækdatoen er
- * nået — og trækker aldrig samme husstand to gange for samme år. Se
+ * Det halvårlige kontingenttræk. Startes hver morgen af GitHub Actions
+ * (.github/workflows/kontingent.yml), men gør kun noget, når en trækdato er
+ * nået — og trækker aldrig samme husstand to gange for samme halvår. Se
  * kontingent_koersel() i includes/kontingent.php.
  *
  * Kræver headeren X-Kontingent-Token med værdien 'kontingent_cron_token'

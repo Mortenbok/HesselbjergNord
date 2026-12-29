@@ -466,6 +466,15 @@ try {
             ADD COLUMN registreret_af VARCHAR(255) NOT NULL DEFAULT '' AFTER kvittering_sendt");
     }
 
+    // Kontingentet trækkes halvårligt: termin 1 og 2 i året. En
+    // bankbetaling for hele året har termin 0.
+    if (!in_array('termin', $kb, true)) {
+        $pdo->exec("ALTER TABLE kontingent_betaling
+            ADD COLUMN termin TINYINT NOT NULL DEFAULT 1 AFTER aar,
+            DROP INDEX idx_kbetaling_aar,
+            ADD KEY idx_kbetaling_aar (husstand, aar, termin, status)");
+    }
+
     // ---- Regnskab (bogfoering.php, includes/regnskab.php) ----
 
     // Hvem i bestyrelsen må bogføre (typisk kassereren). Resten kan se.
