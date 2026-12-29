@@ -26,7 +26,7 @@
  *                                         + header QuickPay-Callback-Url
  *   POST /subscriptions/{id}/cancel       luk kortaftale
  *   GET  /subscriptions/{id}, /payments/{id}  opslag, når callbacken ikke er kommet
- *   GET  /ping                            kun i tools/quickpay/proev-quickpay.php
+ *   GET  /subscriptions?page_size=1       kun i tools/quickpay/proev-quickpay.php
  */
 
 const QP_API = 'https://api.quickpay.net';
@@ -97,7 +97,9 @@ function qp_kald(string $metode, string $sti, array $data = [], array $headers =
     ]);
 
     if ($metode !== 'GET') {
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data, JSON_UNESCAPED_UNICODE));
+        // Tomt indhold skal være et JSON-objekt ({}), ikke en liste ([]) —
+        // ellers svarer QuickPay 400 "body is invalid" (fx på /cancel).
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $data === [] ? '{}' : json_encode($data, JSON_UNESCAPED_UNICODE));
     }
 
     $svar = curl_exec($ch);

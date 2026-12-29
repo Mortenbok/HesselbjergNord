@@ -9,7 +9,7 @@
  *   1. Nøglerne i public_html/includes/config.local.php er sat (og et
  *      færdigt kontingent_cron_token at kopiere, hvis det mangler).
  *   2. Foreningens oplysninger til betingelserne (CVR m.m.).
- *   3. GET /ping — API-nøglen virker.
+ *   3. GET /subscriptions — API-nøglen virker og må se abonnementer.
  *   4. Opretter et engangsabonnement, laver et betalingslink, slår det op og
  *      LUKKER det igen med det samme. Der indtastes intet kort, så der
  *      trækkes intet. Abonnementet står bagefter som annulleret i QuickPay
@@ -99,23 +99,24 @@ if ($k['cvr'] === '' || $k['telefon'] === '') {
     $fejl++;
 }
 
-/* --- 3. Ping --- */
-echo "\n3. GET /ping\n";
-$ping = qp_kald('GET', '/ping');
+/* --- 3. Forbindelse og nøgle --- */
+// Ikke /ping: en API-bruger med begrænsede rettigheder får 401 på /ping og
+// /account, selv om nøglen virker. /subscriptions er det, siden bruger.
+echo "\n3. GET /subscriptions\n";
+$ping = qp_kald('GET', '/subscriptions?page_size=1');
 
 if (!$ping['ok']) {
     echo '   FEJLEDE: ', $ping['fejl'], "\n";
 
-    if ($ping['status'] === 401) {
-        echo "   401: API-nøglen er forkert, eller API-brugeren er spærret.\n";
+    if (in_array($ping['status'], [401, 403], true)) {
+        echo "   ", $ping['status'], ": API-nøglen er forkert, eller API-brugeren må ikke se abonnementer.\n";
     }
 
     certifikat_hint($ping['fejl']);
     exit(1);
 }
 
-linje('Svar', (string)($ping['data']['msg'] ?? json_encode($ping['data'], JSON_UNESCAPED_UNICODE)));
-echo "   OK — API-nøglen virker\n";
+echo "   OK — API-nøglen virker og må se abonnementer\n";
 
 /* --- 4. Engangsabonnement --- */
 if ($udenAbonnement) {
@@ -189,6 +190,10 @@ if ($udenAbonnement) {
 
     if ($luk['ok']) {
         linje('POST …/cancel', 'OK — state ' . (string)($luk['data']['state'] ?? '?'));
+    } elseif ($luk['status'] === 400 && stripos($luk['fejl'], 'wrong state') !== false) {
+        // Et abonnement uden kort (state "initial") kan QuickPay ikke lukke.
+        // Det kan heller aldrig trækkes, så det er ufarligt at lade stå.
+        linje('POST …/cancel', 'OK — intet kort på, kan ikke trækkes (QuickPay lukker kun godkendte)');
     } else {
         echo '   POST /subscriptions/', $id, '/cancel FEJLEDE: ', $luk['fejl'], "\n";
         echo "   Luk abonnement ", $id, " i hånden i QuickPay Manager.\n";

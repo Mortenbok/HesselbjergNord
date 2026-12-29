@@ -47,7 +47,7 @@ Uden nøgler er kortbetaling slået fra, og siden siger "Kortbetaling åbner sna
 |---|------|------|
 | 1 | Tjekker de tre nøgler (skriver kun længden) og laver et token, hvis det mangler | — |
 | 2 | Tjekker foreningens oplysninger til betingelserne (CVR, telefon) | — |
-| 3 | Prøver API-nøglen | `GET /ping` |
+| 3 | Prøver API-nøglen | `GET /subscriptions` (ikke `/ping`: en begrænset API-bruger får 401 dér) |
 | 4 | Opretter et engangsabonnement, laver et betalingslink, slår det op og lukker det | `POST /subscriptions`, `PUT /subscriptions/{id}/link`, `GET /subscriptions/{id}`, `POST /subscriptions/{id}/cancel` |
 | 5 | Selvtest af `qp_callback_ok()` med den private nøgle | — |
 
