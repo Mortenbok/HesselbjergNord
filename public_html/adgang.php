@@ -219,6 +219,24 @@ $csrf = auth_csrf_token();
     text-decoration: none;
   }
   .knap-link:hover { background: rgba(255,255,255,0.2); }
+
+  /* Øjet i kodefelterne: tryk for at se den kode, du har skrevet. */
+  .kode-felt { position: relative; margin-bottom: 16px; }
+  .kode-felt input { margin-bottom: 0; padding-right: 52px; }
+  /* Edge har sit eget øje i kodefelter — så blev der to. */
+  .kode-felt input::-ms-reveal, .kode-felt input::-ms-clear { display: none; }
+  button.vis-kode {
+    position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+    width: 40px; height: 40px; padding: 0; border: none; border-radius: 8px;
+    background: transparent; color: rgba(255,255,255,0.7); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  button.vis-kode:hover { background: rgba(255,255,255,0.12); color: #fff; }
+  button.vis-kode:focus-visible { outline: 2px solid rgba(255,255,255,0.7); outline-offset: 0; }
+  button.vis-kode svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button.vis-kode .lukket { display: none; }
+  button.vis-kode[aria-pressed="true"] .aaben { display: none; }
+  button.vis-kode[aria-pressed="true"] .lukket { display: block; }
 </style>
 </head>
 <body>
@@ -308,17 +326,41 @@ $csrf = auth_csrf_token();
                autocomplete="email" value="<?php echo $e($form['mail']); ?>">
 
         <label for="adgangskode">Vælg en adgangskode (mindst 8 tegn)</label>
-        <input id="adgangskode" name="adgangskode" type="password" required
-               minlength="8" autocomplete="new-password">
+        <div class="kode-felt">
+          <input id="adgangskode" name="adgangskode" type="password" required
+                 minlength="8" autocomplete="new-password">
+          <button type="button" class="vis-kode" aria-label="Vis adgangskoden" aria-pressed="false" aria-controls="adgangskode">
+            <svg class="aaben" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="lukket" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-7 0-11-7-11-7a19.6 19.6 0 0 1 5.1-5.9M9.9 5.2A9.9 9.9 0 0 1 12 5c7 0 11 7 11 7a19.8 19.8 0 0 1-2.4 3.4M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/></svg>
+          </button>
+        </div>
 
         <label for="gentag">Gentag adgangskoden</label>
-        <input id="gentag" name="gentag" type="password" required
-               minlength="8" autocomplete="new-password">
+        <div class="kode-felt">
+          <input id="gentag" name="gentag" type="password" required
+                 minlength="8" autocomplete="new-password">
+          <button type="button" class="vis-kode" aria-label="Vis adgangskoden" aria-pressed="false" aria-controls="gentag">
+            <svg class="aaben" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="lukket" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-7 0-11-7-11-7a19.6 19.6 0 0 1 5.1-5.9M9.9 5.2A9.9 9.9 0 0 1 12 5c7 0 11 7 11 7a19.8 19.8 0 0 1-2.4 3.4M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/></svg>
+          </button>
+        </div>
 
         <button type="submit">Opret min adgang</button>
       </form>
 
     <?php endif; ?>
   </div>
+<script>
+  // Øjet viser og skjuler koden i feltet ved siden af.
+  document.querySelectorAll('.vis-kode').forEach(function (knap) {
+    knap.addEventListener('click', function () {
+      var felt = document.getElementById(knap.getAttribute('aria-controls'));
+      var vis = felt.type === 'password';
+      felt.type = vis ? 'text' : 'password';
+      knap.setAttribute('aria-pressed', vis ? 'true' : 'false');
+      knap.setAttribute('aria-label', vis ? 'Skjul adgangskoden' : 'Vis adgangskoden');
+    });
+  });
+</script>
 </body>
 </html>
