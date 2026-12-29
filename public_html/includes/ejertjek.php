@@ -12,10 +12,15 @@
  * vises under Ret (beboer-ret.php), så bestyrelsen kan følge ejerskifterne.
  *
  * HVOR NAVNENE KOMMER FRA
- * Det nye OIS (nyt.ois.dk) viser siden december 2026 kun ejernavne for
- * den, der er logget ind. Det gamle OIS (gammelt.ois.dk) viser dem stadig
- * på ejendommens stamside, og det er derfra, de hentes nu. Det gamle OIS
- * er en ASP.NET-side uden API, så opslaget efterligner en browser:
+ * Først det nye OIS: nyt.ois.dk/search/<BFE> henter navnene fra
+ * /api/ejer/get?bfe=<BFE>, som svarer uden login. Det er hurtigt og går på
+ * BFE-nummeret, så adressen er altid den rigtige.
+ *
+ * I december 2026 skjulte det nye OIS i nogle dage navnene ("Forbeholdt
+ * ejer - kræver at du er logget på"). Sker det igen, slår kørslen selv over
+ * på det gamle OIS (gammelt.ois.dk), der viser navnene på ejendommens
+ * stamside. Det gamle OIS er en ASP.NET-side uden API, så opslaget
+ * efterligner en browser:
  *
  *   1. Forsiden hentes (giver en session-cookie og formularens felter).
  *   2. Vejkoden slås op (GetVejeIKommune). Birkevænget og Elmevænget
@@ -26,8 +31,11 @@
  *
  * Formularer skal sendes i Windows-1252 — sendes de i UTF-8, kommer der
  * bare et tomt resultat. Søgeresultatet viser højst 30 husnumre, så på
- * lange veje (Ristingevej) kan de høje numre ikke findes. Fejler et opslag,
- * bliver de sidst hentede navne stående.
+ * lange veje (Ristingevej) kan de høje numre ikke findes. Det gamle OIS
+ * forkorter også mellemnavne ("Anne Hansen" for "Anne Marie Juul Hansen"), så
+ * historikken sammenligner for- og efternavne, ikke hele navne.
+ *
+ * Fejler et opslag, bliver de sidst hentede navne stående.
  */
 
 require_once __DIR__ . '/admin.php';
@@ -36,19 +44,111 @@ require_once __DIR__ . '/admin.php';
 const EJERTJEK_DAGE = 25;
 
 /**
- * Husstande pr. kald. Et husnummer koster fire sider hos OIS og en vej fire
- * mere — omkring 10 sekunder pr. husstand — så seks husstande holder sig
- * inden for serverens tidsgrænse.
+ * Husstande pr. kald med det nye OIS. Med pausen nedenfor tager det knap et
+ * halvt minut, så der er tid til nogle opslag i det gamle OIS bagefter.
  */
-const EJERTJEK_AD_GANGEN = 6;
+const EJERTJEK_AD_GANGEN = 12;
 
-/** Pause før hver side hos OIS, i mikrosekunder. Pænt over for OIS. */
-const EJERTJEK_PAUSE = 1000000;
+/**
+ * Højst så mange husstande pr. kald i det gamle OIS. Et husnummer koster
+ * fire sider og en vej fire mere — op til 20 sekunder pr. husstand.
+ */
+const EJERTJEK_AD_GANGEN_GAMMELT = 4;
+
+/**
+ * Pause mellem to opslag i det nye OIS, i mikrosekunder. OIS har en grænse
+ * for, hvor hurtigt man må spørge: med 0,3 sekunder gik fem igennem, og så
+ * svarede resten 429.
+ */
+const EJERTJEK_PAUSE = 2000000;
+
+/** Pause før hver side i det gamle OIS, i mikrosekunder. */
+const EJERTJEK_PAUSE_GAMMELT = 1000000;
 
 const EJERTJEK_OIS = 'https://gammelt.ois.dk/';
 
 /** Kommunekoden for Langeland. */
 const EJERTJEK_KOMMUNE = '482';
+
+/**
+ * Henter ejernavnene på en ejendom.
+ *
+ * Returnerer ['ok' => bool, 'navne' => [], 'fejl' => string, 'for_hurtigt' => bool].
+ * for_hurtigt betyder, at OIS bad os vente (429) — så er der intet galt
+ * med ejendommen, og den skal bare spørges igen senere.
+ */
+function ejertjek_hent_ois(string $bfe): array
+{
+    $ch = curl_init('https://nyt.ois.dk/api/ejer/get?bfe=' . rawurlencode($bfe));
+    $opt = [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        CURLOPT_USERAGENT => 'Grundejerforeningen Hesselbjerg Nord (ejertjek)',
+    ];
+
+    $ca = (string)(sms_config()['sms_ca_bundle'] ?? '');
+
+    // Kun hvis filen findes. config.local.php kan være kopieret fra en
+    // Windows-maskine med en sti, der ikke findes på serveren — og så
+    // fejler hvert eneste opslag, som det gjorde første gang.
+    if ($ca !== '' && is_readable($ca)) {
+        $opt[CURLOPT_CAINFO] = $ca;
+    }
+
+    curl_setopt_array($ch, $opt);
+    $svar = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $fejl = curl_error($ch);
+    curl_close($ch);
+
+    // Et stykke af svaret kommer med i fejlen — er det en blokeringsside,
+    // står det der.
+    $uddrag = trim(mb_substr(preg_replace('/\s+/', ' ', strip_tags((string)$svar)) ?? '', 0, 120));
+    $uddrag = $uddrag !== '' ? ' (' . $uddrag . ')' : '';
+
+    if ($status === 429) {
+        return ['ok' => false, 'navne' => [], 'fejl' => 'OIS bad os vente' . $uddrag, 'for_hurtigt' => true];
+    }
+
+    if ($svar === false || $status !== 200) {
+        return ['ok' => false, 'navne' => [], 'fejl' => 'OIS svarede ' . ($status ?: $fejl) . $uddrag];
+    }
+
+    $data = json_decode((string)$svar, true);
+
+    if (!is_array($data) || !isset($data['ejerdata']) || !is_array($data['ejerdata'])) {
+        return ['ok' => false, 'navne' => [], 'fejl' => 'OIS svarede noget uventet' . $uddrag];
+    }
+
+    $navne = [];
+    $kraeverLogin = false;
+
+    foreach ($data['ejerdata'] as $ejer) {
+        $kraeverLogin = $kraeverLogin || stripos((string)($ejer['coName'] ?? ''), 'logget på') !== false;
+
+        $navn = trim((string)($ejer['name'] ?? ''));
+
+        // Har en ejer navne- og adressebeskyttelse, står der en
+        // forklaring i stedet for navnet. Den er ikke et navn.
+        if ($navn === '' || stripos($navn, 'forbeholdt') !== false || stripos($navn, 'beskyttet') !== false) {
+            continue;
+        }
+
+        $navne[] = $navn;
+    }
+
+    if ($navne === [] && $kraeverLogin) {
+        return ['ok' => false, 'navne' => [], 'fejl' => 'OIS viser kun ejernavne for den, der er logget ind', 'skjult' => true];
+    }
+
+    if ($navne === []) {
+        return ['ok' => false, 'navne' => [], 'fejl' => 'OIS viser ingen ejernavne'];
+    }
+
+    return ['ok' => true, 'navne' => $navne, 'fejl' => ''];
+}
 
 /** En curl-forbindelse til det gamle OIS, der husker session-cookien. */
 function ejertjek_ois_forbindelse()
@@ -82,7 +182,7 @@ function ejertjek_ois_forbindelse()
  */
 function ejertjek_ois_side($ch, string $sti, $post = null): string
 {
-    usleep(EJERTJEK_PAUSE);
+    usleep(EJERTJEK_PAUSE_GAMMELT);
 
     $hoveder = ['Referer: ' . EJERTJEK_OIS . 'UI/GlobalStuff/ForsideNew.aspx'];
     curl_setopt($ch, CURLOPT_URL, EJERTJEK_OIS . $sti);
@@ -450,6 +550,35 @@ function ejertjek_samme_navne(array $a, array $b): bool
 }
 
 /**
+ * Samme ejere, selv om navnene er skrevet lidt forskelligt? Det gamle OIS
+ * forkorter mellemnavne, så "Anne Hansen" og "Anne Marie Juul Hansen" er den
+ * samme. Lige mange navne, og hvert navn passer på et af de andre.
+ */
+function ejertjek_samme_ejere(array $a, array $b): bool
+{
+    if (count($a) !== count($b)) {
+        return false;
+    }
+
+    foreach ($a as $x) {
+        $fundet = false;
+
+        foreach ($b as $y) {
+            if (ejertjek_navn_passer($x, $y) || ejertjek_navn_passer($y, $x)) {
+                $fundet = true;
+                break;
+            }
+        }
+
+        if (!$fundet) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
  * Gemmer navnene fra et vellykket opslag — og en linje i historikken, hvis
  * de er anderledes end sidst.
  */
@@ -466,7 +595,7 @@ function ejertjek_gem_navne(PDO $pdo, string $noegle, string $adresse, string $b
 
     $sidste = ejertjek_historik($pdo, $noegle)[0]['navne'] ?? null;
 
-    if ($sidste === null || !ejertjek_samme_navne($sidste, $navne)) {
+    if ($sidste === null || !ejertjek_samme_ejere($sidste, $navne)) {
         $pdo->prepare(
             'INSERT INTO ejertjek_historik (noegle, adresse, bfe, ois_navne, set_at)
              VALUES (:n, :a, :b, :o, NOW())'
@@ -491,10 +620,13 @@ function ejertjek_gem_fejl(PDO $pdo, string $noegle, string $adresse, string $bf
 /**
  * Tjekker de husstande, hvis tjek er for gammelt — højst $max ad gangen.
  *
+ * Det nye OIS spørges først. De ejendomme, hvor det skjuler navnene, slås
+ * op i det gamle OIS bagefter (højst EJERTJEK_AD_GANGEN_GAMMELT pr. kald).
+ *
  * Returnerer ['tjekket' => int, 'fejl' => int, 'mangler' => int,
- * 'pause' => bool, 'sidste_fejl' => string], hvor mangler er dem, der
- * stadig venter efter denne omgang. pause er altid false nu, men
- * workflowet forstår den stadig.
+ * 'pause' => bool, 'gammelt_ois' => int, 'sidste_fejl' => string],
+ * hvor mangler er dem, der stadig venter efter denne omgang, og pause
+ * betyder, at OIS bad os vente.
  */
 function ejertjek_koer(PDO $pdo, int $max = EJERTJEK_AD_GANGEN): array
 {
@@ -519,32 +651,74 @@ function ejertjek_koer(PDO $pdo, int $max = EJERTJEK_AD_GANGEN): array
         }
     }
 
-    // Vej for vej, så hver vej kun skal søges frem én gang.
+    // Vej for vej — så skal det gamle OIS kun søge hver vej frem én gang.
     uasort($kø, fn($a, $b) => strnatcasecmp($a['adresse'], $b['adresse']));
-    $pr_vej = [];
-
-    foreach (array_slice($kø, 0, $max, true) as $noegle => $h) {
-        $vej = preg_match('/^(.*?)\s+\d/u', $h['adresse'], $m) ? $m[1] : $h['adresse'];
-        $pr_vej[$vej][$noegle] = $h['adresse'];
-    }
 
     $tjekket = 0;
     $fejlede = 0;
     $sidsteFejl = '';
+    $pause = false;
+    $gammelt = [];
+    $gem = function (string $noegle, array $svar) use ($pdo, $kø, &$tjekket, &$fejlede, &$sidsteFejl): void {
+        $h = $kø[$noegle];
+
+        if ($svar['ok']) {
+            ejertjek_gem_navne($pdo, $noegle, $h['adresse'], $h['bfe'], $svar['navne']);
+        } else {
+            ejertjek_gem_fejl($pdo, $noegle, $h['adresse'], $h['bfe'], $svar['fejl']);
+            $fejlede++;
+            $sidsteFejl = $svar['fejl'];
+        }
+
+        $tjekket++;
+    };
+
+    $spurgt = 0;
+
+    foreach (array_slice($kø, 0, $max, true) as $noegle => $h) {
+        if ($spurgt > 0) {
+            // Pænt over for OIS — se EJERTJEK_PAUSE.
+            usleep(EJERTJEK_PAUSE);
+        }
+
+        $spurgt++;
+        $svar = ejertjek_hent_ois($h['bfe']);
+
+        if (!empty($svar['for_hurtigt'])) {
+            // OIS vil have en pause. Husstanden står stadig i køen og
+            // tages i næste kald.
+            $pause = true;
+            $sidsteFejl = $svar['fejl'];
+            break;
+        }
+
+        if (!empty($svar['skjult'])) {
+            // Det nye OIS skjuler navnene på denne ejendom — den slås op i
+            // det gamle. Skjuler det dem på mange, er det nok alle, og så
+            // tages resten af omgangen i det gamle OIS.
+            $gammelt[$noegle] = $h['adresse'];
+
+            if (count($gammelt) >= EJERTJEK_AD_GANGEN_GAMMELT) {
+                break;
+            }
+
+            continue;
+        }
+
+        $gem($noegle, $svar);
+    }
+
+    // Det gamle OIS, vej for vej.
+    $pr_vej = [];
+
+    foreach ($gammelt as $noegle => $adresse) {
+        $vej = preg_match('/^(.*?)\s+\d/u', $adresse, $m) ? $m[1] : $adresse;
+        $pr_vej[$vej][$noegle] = $adresse;
+    }
 
     foreach ($pr_vej as $vej => $adresser) {
         foreach (ejertjek_hent_vej($vej, $adresser) as $noegle => $svar) {
-            $h = $kø[$noegle];
-
-            if ($svar['ok']) {
-                ejertjek_gem_navne($pdo, $noegle, $h['adresse'], $h['bfe'], $svar['navne']);
-            } else {
-                ejertjek_gem_fejl($pdo, $noegle, $h['adresse'], $h['bfe'], $svar['fejl']);
-                $fejlede++;
-                $sidsteFejl = $svar['fejl'];
-            }
-
-            $tjekket++;
+            $gem($noegle, $svar);
         }
     }
 
@@ -553,7 +727,8 @@ function ejertjek_koer(PDO $pdo, int $max = EJERTJEK_AD_GANGEN): array
         'tjekket' => $tjekket,
         'fejl' => $fejlede,
         'mangler' => max(0, count($kø) - $tjekket),
-        'pause' => false,
+        'pause' => $pause,
+        'gammelt_ois' => count($gammelt),
         'sidste_fejl' => $sidsteFejl,
     ];
 }

@@ -10,9 +10,9 @@
 # fx første gang, så I ikke skal vente til den 10.
 #
 # Selve arbejdet sker på serveren i ejertjek.php. Herfra kaldes den bare
-# igen og igen, til der ikke mangler flere — hvert kald tager 6 husstande
-# fra gammelt.ois.dk med et sekund mellem hver side. Svarer serveren
-# "pause", venter vi et minut.
+# igen og igen, til der ikke mangler flere — hvert kald tager 12 husstande
+# fra OIS med 2 sekunder imellem (og slår dem, hvor det nye OIS skjuler
+# navnene, op i gammelt.ois.dk). Svarer serveren "pause", venter vi et minut.
 #
 # BEMÆRK: GitHub slår planlagte kørsler fra, hvis der ikke er pushet til
 # depotet i 60 dage. Så får ejeren af depotet en mail, og den kan slås til

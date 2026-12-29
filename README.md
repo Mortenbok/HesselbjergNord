@@ -217,11 +217,13 @@ BFE-nummeret er ejendommens nummer. Med det kan Ejer-knappen gå direkte til OIS
 En GitHub Action henter den 10. i hver måned ejernavnene, og admin farver knappen
 grøn (en fra kartoteket står som ejer) eller rød (ingen gør). Se `tools/bfe/LAESMIG.md`.
 
-**Kilde:** Siden december 2026 viser det nye OIS kun ejernavne til den, der er
-logget ind. Navnene hentes derfor fra **gammelt.ois.dk** (vejsøgning → husnummer →
+**Kilde:** Navnene hentes fra det nye OIS (`nyt.ois.dk/api/ejer/get?bfe=`). I
+december 2026 skjulte det i nogle dage navnene; skjuler det dem igen for en
+ejendom, slås den op i **gammelt.ois.dk** i stedet (vejsøgning → husnummer →
 stamsiden, "Ejers navn"). Detaljerne står øverst i `includes/ejertjek.php`.
 Fejler et opslag, bliver de sidst hentede navne stående. Gammelt.ois.dk viser højst
-30 husnumre pr. vej, så Ristingevej 121 og 123 kan ikke slås op.
+30 husnumre pr. vej og forkorter mellemnavne — historikken sammenligner derfor
+for- og efternavne, ikke hele navne.
 
 **Ejerhistorik:** Hver gang navnene hos OIS skifter, gemmes en linje i
 `ejertjek_historik`. Den vises under *Ret* på admin (beboer-ret.php) med den dato,

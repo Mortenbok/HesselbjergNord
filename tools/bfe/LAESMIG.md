@@ -120,3 +120,6 @@ Ejer-knappen på admin.php grøn eller rød — se `includes/ejertjek.php`.
 **Tilføjet 21. 12. 2026:** API'et ovenfor svarer nu "Forbeholdt ejer - kræver at
 du er logget på" i stedet for navnene. Ejertjekket henter dem i stedet fra
 stamsiden på `gammelt.ois.dk` — se toppen af `includes/ejertjek.php`.
+
+**Tilføjet 29. 12. 2026:** API'et viser navnene igen. Ejertjekket bruger det
+igen og tager kun gammelt.ois.dk for de ejendomme, hvor navnene er skjult.
