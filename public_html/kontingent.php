@@ -179,7 +179,9 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
   footer a { color: rgba(255,255,255,0.85); }
   label.accepter { display: flex; gap: 9px; align-items: flex-start; margin-top: 16px; line-height: 1.45; cursor: pointer; }
   label.accepter input { margin-top: 4px; width: 17px; height: 17px; flex: none; }
-  label.accepter.lille { margin-top: 0; font-size: 0.85rem; flex-basis: 100%; }
+  .skift { margin-top: 10px; padding: 14px 18px; border-radius: 14px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); }
+  .skift p { margin-top: 4px; }
+  .skift label.accepter { margin-top: 10px; }
   <?php echo betingelser_css(); ?>
 </style>
 <link rel="stylesheet" href="mobile-nav.css">
@@ -247,18 +249,27 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
               næste træk <?php echo $e(kontingent_dato($foersteTraek)); ?></small>
           </div>
           <div class="knapper">
-            <form method="post" class="knapper" data-bekraeft="Tilmeld et andet kort? Det nuværende kort afmeldes, når det nye er godkendt.">
-              <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
-              <label class="accepter lille"><input type="checkbox" name="accepter" value="1" required>
-                <span>Jeg accepterer <a href="#betingelser">betingelserne</a> for automatisk kortbetaling</span></label>
-              <button type="submit" name="handling" value="tilmeld" class="lille" <?php echo $aaben ? '' : 'disabled'; ?>>Skift kort</button>
-            </form>
+            <button type="button" class="lille" data-vis="skift-kort" aria-expanded="false" aria-controls="skift-kort"
+                    <?php echo $aaben ? '' : 'disabled'; ?>>Skift kort</button>
             <form method="post" data-bekraeft="Afmeld kortet? Så trækkes kontingentet ikke automatisk, og husstanden skal betale på anden vis.">
               <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
               <button type="submit" name="handling" value="afmeld" class="lille">Afmeld</button>
             </form>
           </div>
         </div>
+        <?php // Skift kort: betingelserne vises først, når man vil skifte. ?>
+        <form method="post" id="skift-kort" class="skift" hidden>
+          <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+          <b>Skift til et andet kort</b>
+          <p class="smaat">Du sendes til QuickPay og skriver det nye kort. Der trækkes ingen penge nu,
+            og det nuværende kort afmeldes, når det nye er godkendt.</p>
+          <label class="accepter"><input type="checkbox" name="accepter" value="1" required>
+            <span>Jeg accepterer <a href="#betingelser">betingelserne for automatisk kortbetaling</a></span></label>
+          <div class="knapper" style="margin-top:12px;">
+            <button type="submit" name="handling" value="tilmeld" class="blaa lille">Fortsæt til QuickPay</button>
+            <button type="button" class="lille" data-vis="skift-kort">Fortryd</button>
+          </div>
+        </form>
         <?php echo betingelser_kortlogoer(); ?>
         <p class="smaat" style="margin-top:12px;">Ét kort dækker hele husstanden.
           Du får en kvittering på mail, hver gang kontingentet er trukket.</p>
@@ -342,6 +353,17 @@ $statusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Af
   document.addEventListener('submit', function (e) {
     var spoerg = e.target.getAttribute('data-bekraeft');
     if (spoerg && !confirm(spoerg)) { e.preventDefault(); }
+  });
+  // Skift kort: fold boksen med betingelserne ud og ind.
+  document.addEventListener('click', function (e) {
+    var knap = e.target.closest('[data-vis]');
+    if (!knap) { return; }
+    var boks = document.getElementById(knap.getAttribute('data-vis'));
+    boks.hidden = !boks.hidden;
+    document.querySelectorAll('[aria-controls="' + boks.id + '"]').forEach(function (k) {
+      k.setAttribute('aria-expanded', boks.hidden ? 'false' : 'true');
+    });
+    if (!boks.hidden) { boks.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   });
 </script>
 </body>
