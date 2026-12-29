@@ -766,25 +766,18 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
     <?php if ($kanRette && !$aarLukket): ?>
       <div class="panel ikke-print">
         <h2>Ny postering</h2>
-        <form method="post" enctype="multipart/form-data" id="ny-post">
+        <form method="post" id="ny-post">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+          <input type="hidden" name="beholdning_id" value="<?php echo $bankId; ?>">
           <div class="gitter">
             <div><label>Dato</label><input type="date" name="dato" value="<?php echo $e(min($idag, $aar . '-12-31')); ?>" required></div>
             <div class="bred"><label>Tekst</label><input type="text" name="tekst" maxlength="255" required placeholder="fx Grus til Ørnevænget, faktura 1234"></div>
             <div><label>Beløb (kr.)</label><input type="text" class="beloeb" name="beloeb" required placeholder="1.250,00" inputmode="decimal"></div>
             <div class="bred"><label>Konto</label><select name="konto" required id="ny-konto"><?php echo $kontoOptions(null, '', true, ['udgift']); ?></select></div>
-            <div><label>Beholdning</label>
-              <select name="beholdning_id">
-                <?php foreach ($aktiveBeholdninger as $bid => $b): ?>
-                  <option value="<?php echo $bid; ?>" <?php echo $bid === $bankId ? 'selected' : ''; ?>><?php echo $e($b['navn']); ?></option>
-                <?php endforeach; ?>
-              </select></div>
-            <div class="bred"><label>Bilag (PDF eller foto — valgfrit, kan lægges på senere)</label>
-              <input type="file" name="bilag[]" multiple accept="application/pdf,image/*"></div>
           </div>
           <div class="handlinger">
             <button type="submit" name="handling" value="ny-post" class="blaa">Bogfør</button>
-            <span class="smaat">Beløbet trækkes fra den valgte beholdning. Indbetalinger indlæses med bankens fil nedenfor.</span>
+            <span class="smaat">Beløbet trækkes fra <?php echo $e($aktiveBeholdninger[$bankId]['navn'] ?? 'banken'); ?>. Indbetalinger indlæses med bankens fil nedenfor.</span>
           </div>
         </form>
       </div>
@@ -792,7 +785,8 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
       <?php
         // Bankafstemning: indbetalinger kommer ind med bankens fil, ikke som
         // ny postering. Filen behandles videre under Banklinjer.
-        $afstBank = regnskab_afstemning($pdo, $idag)[$bankId] ?? null;
+        $afstemning = regnskab_afstemning($pdo, $idag);
+        $bankkonti = array_filter($aktiveBeholdninger, static fn($b) => $b['rolle'] !== 'kort');
       ?>
       <div class="panel ikke-print">
         <h2>Bankafstemning</h2>
@@ -800,23 +794,30 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
           af kortbetalinger og renter — kommer ind med bankens fil. Indlæs et udtræk to gange om året, når betalingerne
           er kommet (efter trækket den <?php echo $e(kontingent_traekdatoer_tekst($pdo)); ?>). Linjer, der er indlæst før,
           springes over, så udtrækkene må gerne overlappe.</p>
-        <div class="afst-status">
-          <?php if ($afstBank === null): ?>
-            <span>Intet bankudtræk med saldo indlæst endnu.</span>
-          <?php else: ?>
-            <span>Banken <?php echo $e(regnskab_dato($afstBank['dato'])); ?>: <b><?php echo $e($kr($afstBank['bank'])); ?></b></span>
-            <span>Regnskabet: <b><?php echo $e($kr($afstBank['regnskab'])); ?></b></span>
-            <span class="<?php echo $afstBank['forskel'] === 0 ? 'ind' : 'neg'; ?>"><b><?php
-              echo $afstBank['forskel'] === 0 ? 'stemmer ✓' : 'forskel ' . $e($kr($afstBank['forskel'])); ?></b></span>
-          <?php endif; ?>
-          <?php if ($bankNye): ?>
-            <a href="bogfoering.php?vis=bank&amp;aar=<?php echo $aar; ?>"><?php echo count($bankNye); ?> banklinje<?php echo count($bankNye) === 1 ? '' : 'r'; ?> venter →</a>
-          <?php endif; ?>
-        </div>
+        <?php foreach ($bankkonti as $bid => $b): $afstBank = $afstemning[$bid] ?? null; ?>
+          <div class="afst-status">
+            <span><b><?php echo $e($b['navn']); ?></b></span>
+            <?php if ($afstBank === null): ?>
+              <span>Intet bankudtræk med saldo indlæst endnu.</span>
+            <?php else: ?>
+              <span>Banken <?php echo $e(regnskab_dato($afstBank['dato'])); ?>: <b><?php echo $e($kr($afstBank['bank'])); ?></b></span>
+              <span>Regnskabet: <b><?php echo $e($kr($afstBank['regnskab'])); ?></b></span>
+              <span class="<?php echo $afstBank['forskel'] === 0 ? 'ind' : 'neg'; ?>"><b><?php
+                echo $afstBank['forskel'] === 0 ? 'stemmer ✓' : 'forskel ' . $e($kr($afstBank['forskel'])); ?></b></span>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+        <?php if ($bankNye): ?>
+          <p class="smaat"><a href="bogfoering.php?vis=bank&amp;aar=<?php echo $aar; ?>"><?php echo count($bankNye); ?> banklinje<?php echo count($bankNye) === 1 ? '' : 'r'; ?> venter →</a></p>
+        <?php endif; ?>
         <form method="post" enctype="multipart/form-data" class="handlinger">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
           <input type="hidden" name="vis" value="bank">
-          <input type="hidden" name="beholdning_id" value="<?php echo $bankId; ?>">
+          <label>Beholdning <select name="beholdning_id">
+            <?php foreach ($bankkonti as $bid => $b): ?>
+              <option value="<?php echo $bid; ?>" <?php echo $bid === $bankId ? 'selected' : ''; ?>><?php echo $e($b['navn']); ?></option>
+            <?php endforeach; ?>
+          </select></label>
           <input type="file" name="csv" accept=".csv,.txt,text/csv" required style="max-width:340px;">
           <button type="submit" name="handling" value="bank-upload" class="blaa">Indlæs bankens fil</button>
           <span class="smaat">CSV fra netbanken ("Eksportér" / "Hent som CSV").</span>
