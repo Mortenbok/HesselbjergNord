@@ -82,7 +82,7 @@ if (($_GET['retur'] ?? '') === 'ok' && $hus !== null && qp_klar()) {
 
 $aftale = $hus !== null ? kontingent_aktiv_aftale($pdo, $hus['noegle']) : null;
 $betalinger = $hus !== null ? kontingent_betalinger($pdo, $hus['noegle']) : [];
-$beloeb = kontingent_beloeb($pdo);
+$beloeb = $hus !== null ? kontingent_beloeb_hus($pdo, $hus['noegle']) : kontingent_beloeb($pdo);
 $naeste = kontingent_naeste_traekdag($pdo);
 $aaben = qp_klar() && $beloeb > 0;
 $csrf = auth_csrf_token();

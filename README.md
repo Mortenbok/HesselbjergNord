@@ -256,6 +256,7 @@ de nye navne blev set første gang.
 | **Én kortaftale pr. husstand** (vedtægternes § 2: kontingent pr. ejendom) | En ny tilmelding (nyt kort, ny ejer) afløser den gamle, når kortet er godkendt |
 | **Tilmelding trækker ingen penge** — første træk er på første trækdato efter tilmelding | Så ingen betaler dobbelt i et år, hvor de allerede har betalt på anden vis |
 | **Trækdatoen er også betalingsfristen.** Beløb og dato sættes på admin | Bestyrelsen kan rette efter generalforsamlingen uden at røre koden |
+| **En husstand kan have sit eget beløb**, sat under Ret (`kontingent_husstand`). Ellers gælder foreningens. 0 kr. = fritaget | Det er husstandens beløb, der vises og trækkes på kortet (`kontingent_beloeb_hus()`) |
 | **Aldrig to træk for samme husstand og år** | Kørslen tjekker betalt/i gang før hvert træk og kører under en databaselås |
 | **Afvist kort prøves 3 gange med 3 dages mellemrum**, derefter mail til medlemmet | Et nyt kort starter forfra |
 | **Betaling via bank** registreres af kassereren på Ret-siden | Året tæller som betalt, og kortet trækkes ikke |
@@ -613,6 +614,7 @@ Alle tabeller er beskrevet i `database/schema.sql` og oprettes af `includes/db.p
 | `messages`, `message_recipients` | Sendte SMS/mails |
 | `maegleradgang` | Mæglerlinks (kun hashes), udløb, brug |
 | `indstillinger` | Kontingentets beløb (øre) og trækdato |
+| `kontingent_husstand` | En husstands eget kontingent, hvis det ikke er foreningens |
 | `kontingent_aftale` | Kortaftaler hos QuickPay — én aktiv pr. husstand |
 | `kontingent_betaling` | Hvert træk/hver bankbetaling pr. husstand og år |
 | `regnskab_beholdning`, `regnskab_konto` | Regnskabets beholdninger (bank, Clearhaus) og kontoplan |

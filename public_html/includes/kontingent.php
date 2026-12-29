@@ -73,6 +73,53 @@ function kontingent_beloeb(PDO $pdo): int
     return max(0, (int)kontingent_indstilling($pdo, 'kontingent_beloeb', '0'));
 }
 
+/** Husstandens eget kontingent i øre, eller null, hvis den følger foreningens. */
+function kontingent_eget_beloeb(PDO $pdo, string $husstand): ?int
+{
+    $stmt = $pdo->prepare('SELECT beloeb FROM kontingent_husstand WHERE husstand = :h');
+    $stmt->execute([':h' => $husstand]);
+    $v = $stmt->fetchColumn();
+
+    return $v === false ? null : (int)$v;
+}
+
+/**
+ * Det, husstanden skal betale om året, i øre: dens eget beløb, hvis
+ * bestyrelsen har sat et under Ret — ellers foreningens.
+ */
+function kontingent_beloeb_hus(PDO $pdo, string $husstand): int
+{
+    return kontingent_eget_beloeb($pdo, $husstand) ?? kontingent_beloeb($pdo);
+}
+
+/**
+ * Sætter husstandens eget kontingent. Er det det samme som foreningens
+ * (eller null), slettes det, så husstanden følger foreningens igen — også
+ * hvis foreningens beløb ændres senere.
+ */
+function kontingent_saet_beloeb_hus(PDO $pdo, array $hus, ?int $beloeb, string $hvem): void
+{
+    if ($beloeb === null || $beloeb === kontingent_beloeb($pdo)) {
+        $pdo->prepare('DELETE FROM kontingent_husstand WHERE husstand = :h')->execute([':h' => $hus['noegle']]);
+
+        return;
+    }
+
+    $pdo->prepare(
+        'INSERT INTO kontingent_husstand (husstand, adresse, beloeb, updated_by) VALUES (:h, :a, :b, :u)
+         ON DUPLICATE KEY UPDATE adresse = VALUES(adresse), beloeb = VALUES(beloeb), updated_by = VALUES(updated_by)'
+    )->execute([':h' => $hus['noegle'], ':a' => $hus['adresse'], ':b' => $beloeb, ':u' => mb_substr($hvem, 0, 255)]);
+}
+
+/** Alle beløb, en husstand kan skulle betale — til at genkende kontingent i banken. */
+function kontingent_alle_beloeb(PDO $pdo): array
+{
+    $ud = array_map('intval', $pdo->query('SELECT DISTINCT beloeb FROM kontingent_husstand')->fetchAll(PDO::FETCH_COLUMN));
+    $ud[] = kontingent_beloeb($pdo);
+
+    return array_values(array_unique(array_filter($ud, static fn($b) => $b > 0)));
+}
+
 /** Trækdatoen som "MM-DD". */
 function kontingent_traekdato(PDO $pdo): string
 {
@@ -260,7 +307,7 @@ function kontingent_status(array $data, string $husstand): array
  */
 function kontingent_tilmeld(PDO $pdo, array $hus, array $bruger, string $base, string $betingelser): array
 {
-    $beloeb = kontingent_beloeb($pdo);
+    $beloeb = kontingent_beloeb_hus($pdo, $hus['noegle']);
 
     if (!qp_klar()) {
         return ['ok' => false, 'url' => '', 'fejl' => 'Kortbetaling er ikke sat op endnu.'];
@@ -506,17 +553,10 @@ function kontingent_koersel(PDO $pdo, string $base): array
     // 2. Årets træk.
     $aar = (int)date('Y');
     $traekdag = kontingent_traekdag($pdo, $aar);
-    $beloeb = kontingent_beloeb($pdo);
     $ud['aar'] = $aar;
 
     if (date('Y-m-d') < $traekdag) {
         $ud['besked'] = 'Trækdagen (' . $traekdag . ') er ikke nået.';
-
-        return $ud;
-    }
-
-    if ($beloeb <= 0) {
-        $ud['besked'] = 'Kontingentet er ikke sat.';
 
         return $ud;
     }
@@ -531,6 +571,14 @@ function kontingent_koersel(PDO $pdo, string $base): array
         }
 
         if (!kontingent_skal_traekkes($pdo, $a, $aar)) {
+            continue;
+        }
+
+        // Husstandens eget beløb, hvis bestyrelsen har sat et — ellers
+        // foreningens. Er det 0 (ikke sat), trækkes der intet.
+        $beloeb = kontingent_beloeb_hus($pdo, $a['husstand']);
+
+        if ($beloeb <= 0) {
             continue;
         }
 

@@ -297,6 +297,17 @@ CREATE TABLE IF NOT EXISTS indstillinger (
   PRIMARY KEY (noegle)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- kontingent_husstand: en husstands eget kontingent (øre), hvis det ikke er
+-- foreningens. Ingen række = foreningens beløb (indstillingen kontingent_beloeb).
+CREATE TABLE IF NOT EXISTS kontingent_husstand (
+  husstand VARCHAR(120) NOT NULL,
+  adresse VARCHAR(255) NOT NULL DEFAULT '',
+  beloeb INT NOT NULL,
+  updated_by VARCHAR(255) NOT NULL DEFAULT '',
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (husstand)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- kontingent_aftale: en husstands kortaftale (QuickPay-abonnement). Én
 -- aktiv pr. husstand. Kortnummeret ligger kun hos QuickPay.
 CREATE TABLE IF NOT EXISTS kontingent_aftale (

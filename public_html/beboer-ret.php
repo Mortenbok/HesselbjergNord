@@ -111,6 +111,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : $tilbage($svar['fejl'], false);
         }
 
+        if ($handling === 'kontingent-beloeb') {
+            // Husstandens eget kontingent. Tomt felt = foreningens beløb.
+            $raa = str_replace(',', '.', str_replace(['.', ' ', 'kr'], '', trim((string)($_POST['k_eget'] ?? ''))));
+
+            if ($raa !== '' && (!is_numeric($raa) || (float)$raa < 0 || (float)$raa > 100000)) {
+                $tilbage('Skriv kontingentet som et beløb i kroner, fx 600,00.', false);
+            }
+
+            $nyt = $raa === '' ? null : (int)round((float)$raa * 100);
+            kontingent_saet_beloeb_hus($pdo, $hus, $nyt, (string)$user['display_name']);
+            $tilbage('Kontingentet for ' . $hus['adresse'] . ' er nu '
+                . kontingent_kr(kontingent_beloeb_hus($pdo, $hus['noegle'])) . ' om året'
+                . (kontingent_eget_beloeb($pdo, $hus['noegle']) === null ? ' (foreningens beløb).' : '.'));
+        }
+
         if ($handling === 'kontingent-bank-slet') {
             // Kun betalinger på denne husstand.
             $b = kontingent_slet_bank($pdo, (int)($_POST['betaling_id'] ?? 0), $hus['noegle']);
@@ -221,7 +236,9 @@ $kFejl = (string)($_GET['kfejl'] ?? '');
 $kStatus = $hus !== null ? kontingent_status(kontingent_statusdata($pdo), $hus['noegle']) : null;
 $kAftale = $hus !== null ? kontingent_aktiv_aftale($pdo, $hus['noegle']) : null;
 $kBetalinger = $hus !== null ? kontingent_betalinger($pdo, $hus['noegle']) : [];
-$kBeloeb = kontingent_beloeb($pdo);
+$kForening = kontingent_beloeb($pdo);
+$kEget = $hus !== null ? kontingent_eget_beloeb($pdo, $hus['noegle']) : null;
+$kBeloeb = $kEget ?? $kForening;
 $kStatusTekst = ['betalt' => 'Betalt', 'afventer' => 'Behandles', 'afvist' => 'Afvist'];
 
 // Ejerne hos OIS: Ejer-knappens status og historikken over ejerskifter.
@@ -339,6 +356,8 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
     padding: 14px 16px; border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14);
   }
   .k-bank .felt { gap: 5px; }
+  /* Husstandens eget kontingent: ét felt og en knap. */
+  .k-bank.k-eget { grid-template-columns: 1fr auto; margin-bottom: 16px; }
   .k-bank input {
     padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.26);
     background: rgba(255,255,255,0.08); color: #fff; font: inherit; font-size: 16px; width: 100%;
@@ -347,6 +366,7 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
     .gitter { grid-template-columns: 1fr; }
     .k-bank { grid-template-columns: 1fr 1fr; }
     .k-bank button { grid-column: 1 / -1; }
+    .k-bank.k-eget { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -515,6 +535,26 @@ $ejerOrd = ['ok' => 'Ejer passer', 'nej' => 'Ejer passer ikke', 'ukendt' => 'Ikk
         <?php if ($kFejl !== ''): ?>
           <div class="besked fejl"><?php echo $e($kFejl); ?></div>
         <?php endif; ?>
+
+        <form method="post" class="k-bank k-eget">
+          <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
+          <input type="hidden" name="id" value="<?php echo (int)$id; ?>">
+          <div class="felt">
+            <label for="k_eget">Husstandens kontingent pr. år (kr.)</label>
+            <input id="k_eget" name="k_eget" type="text" inputmode="decimal"
+                   placeholder="<?php echo $e(number_format($kForening / 100, 2, ',', '.')); ?>"
+                   value="<?php echo $kBeloeb > 0 ? $e(number_format($kBeloeb / 100, 2, ',', '.')) : ''; ?>">
+          </div>
+          <button type="submit" name="handling" value="kontingent-beloeb" class="gem">Gem beløb</button>
+        </form>
+        <p class="hjaelp" style="margin:-8px 0 18px;">
+          <?php if ($kEget !== null): ?>
+            <b>Husstanden har sit eget beløb.</b> Foreningens kontingent er <?php echo $e(kontingent_kr($kForening)); ?>.
+          <?php else: ?>
+            Følger foreningens kontingent (<?php echo $e(kontingent_kr($kForening)); ?>, sættes på admin-siden).
+          <?php endif; ?>
+          Det er dette beløb, der vises for husstanden og trækkes på et tilmeldt kort.
+          Skriv foreningens beløb eller tøm feltet for at følge foreningens igen.</p>
 
         <?php if ($kAftale !== null): ?>
           <div class="k-kort">

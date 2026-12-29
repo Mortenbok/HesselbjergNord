@@ -1205,9 +1205,7 @@ function regnskab_forslag(PDO $pdo, array $linje): string
         }
     }
 
-    $kontingent = kontingent_beloeb($pdo);
-
-    if ($kontingent > 0 && (int)$linje['beloeb'] === $kontingent && ($k = regnskab_konto_rolle($pdo, 'kontingent'))) {
+    if (in_array((int)$linje['beloeb'], kontingent_alle_beloeb($pdo), true) && ($k = regnskab_konto_rolle($pdo, 'kontingent'))) {
         return 'k:' . (int)$k['id'];
     }
 
