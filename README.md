@@ -308,6 +308,12 @@ kan et bestyrelsesmedlem tage rollen på siden; derefter gives den videre under
 - **Beholdninger** er der, hvor pengene står: *Bank* og *Clearhaus
   (kortbetalinger)* — penge, kortene er trukket for, men som endnu ikke er
   udbetalt. Hver har en startsaldo pr. 1. januar i startåret.
+- **Ny udgift** (formularen øverst under *Poster*) er kun til udgifter — beløbet
+  trækkes altid fra beholdningen. **Indbetalinger** (kontingent via bank,
+  Clearhaus' udbetalinger, renter) kommer ind med bankens fil i boksen
+  **Bankafstemning** lige under, typisk to gange om året efter trækdatoerne.
+  Filen behandles videre under *Banklinjer*, og boksen viser, om bankens saldo
+  stemmer med regnskabets.
 - **Postering** = dato, tekst, beløb (+ ind / − ud), konto og beholdning. Får et
   bilagsnummer pr. år (`2027-14`). Kvitteringer (PDF/foto, højst 10 MB) lægges
   på og ligger i `uploads/bilag/` — de vises kun gennem `bilag.php`.
