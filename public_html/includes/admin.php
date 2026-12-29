@@ -328,6 +328,13 @@ function admin_filter(array $h, string $vis): bool
                 if (beboer_problemer($p) !== []) { return true; }
             }
             return false;
+        case 'oplysninger':
+            // Alt, der mangler: ingen mail, telefon eller hjemmeadresse på
+            // adressen, en mail/telefon, der ikke kan bruges, eller en
+            // hjemmeadresse, der afventer. Samme som de gule Ejer-knapper og lidt til.
+            return admin_mangler_kontakt($h) !== []
+                || admin_filter($h, 'problemer')
+                || admin_filter($h, 'mangler');
         case 'bestyrelse':
             foreach ($h['personer'] as $p) {
                 if ((int)$p['bestyrelse'] === 1) { return true; }

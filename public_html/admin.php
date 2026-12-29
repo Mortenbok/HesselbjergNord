@@ -91,6 +91,7 @@ $filtre = [
     ''              => 'husstande',
     'ikke-oprettet' => 'nogen mangler login',
     'ingen-mail'    => 'ejer uden mail',
+    'oplysninger'   => 'mangler oplysninger',
     'mangler'       => 'mangler hjemmeadresse',
     'problemer'     => 'mail/tlf kan ikke bruges',
     'bestyrelse'    => 'bestyrelse',
@@ -116,6 +117,15 @@ foreach (array_keys($filtre) as $f) {
 }
 
 $viste = array_filter($huse, static fn($h) => $passer($h, $vis) && admin_soeg($h, $soeg));
+
+// Til oversigten: hvad mangler der, talt i husstande.
+$manglerTal = ['telefon' => 0, 'mail' => 0, 'hjemmeadresse' => 0];
+
+foreach ($huse as $h) {
+    foreach (admin_mangler_kontakt($h) as $hvad) {
+        $manglerTal[$hvad]++;
+    }
+}
 
 /** Personerne i en husstand, som de vises: under "Bestyrelse" kun bestyrelsesmedlemmerne selv. */
 $visPersoner = static fn(array $h): array => $vis === 'bestyrelse'
@@ -743,10 +753,12 @@ $kAfviste = $kStmt->fetchAll();
             <span class="ov-navn">ejer ≠ OIS</span>
             <span class="ov-under"><?php echo $sidstTjekket ? 'tjekket ' . $e(date('d-m-Y', strtotime($sidstTjekket))) : 'ikke tjekket endnu'; ?></span>
           </a>
-          <a class="ov <?php echo ($antal['problemer'] + $antal['mangler']) > 0 ? 'advar' : 'god'; ?>" href="admin.php?vis=problemer">
-            <span class="ov-tal"><?php echo $antal['problemer'] + $antal['mangler']; ?></span>
+          <a class="ov <?php echo $antal['oplysninger'] > 0 ? 'advar' : 'god'; ?>" href="admin.php?vis=oplysninger">
+            <span class="ov-tal"><?php echo $antal['oplysninger']; ?></span>
             <span class="ov-navn">mangler oplysninger</span>
-            <span class="ov-under"><?php echo $antal['problemer']; ?> mail/tlf · <?php echo $antal['mangler']; ?> hjemmeadresse</span>
+            <span class="ov-under">uden <?php echo $manglerTal['telefon']; ?> tlf · <?php echo $manglerTal['mail']; ?> mail · <?php
+              echo $manglerTal['hjemmeadresse']; ?> adresse<?php
+              echo $antal['problemer'] > 0 ? ' · ' . $antal['problemer'] . ' kan ikke bruges' : ''; ?></span>
           </a>
           <a class="ov" href="#maegler">
             <span class="ov-tal"><?php echo count($maeglereAktive); ?></span>
