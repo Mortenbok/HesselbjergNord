@@ -642,8 +642,6 @@ Beløb gemmes i **øre** (125000 = 1.250,00 kr.).
   skal bekræfte tre ting, dokumentationen ikke er klar om: at beløb er i øre, at
   `metadata.brand`/`last4` står på abonnementet efter godkendelse, og hvilke
   operationer (`recurring`, `capture`) og `state` et træk ender med.
-- **CVR-nummeret mangler** i `FORENING_CVR` (`includes/forening.php`). Clearhaus
-  kræver det på `handelsbetingelser.php`.
 - **Betingelserne skal godkendes af bestyrelsen** — især teksten om fortrydelsesret
   og tilbagebetaling (`includes/betingelser.php`). Ændres teksten væsentligt, så hæv
   `BETINGELSER_VERSION`.

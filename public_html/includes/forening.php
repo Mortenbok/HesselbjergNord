@@ -15,7 +15,7 @@ require_once __DIR__ . '/bestyrelse.php';
 require_once __DIR__ . '/adresser.php';
 
 const FORENING_NAVN = 'Grundejerforeningen Hesselbjerg Nord';
-const FORENING_CVR = '';
+const FORENING_CVR = '36323337';
 const FORENING_MAIL = 'bestyrelsen@hesselbjergnord.dk';
 const FORENING_WEB = 'hesselbjergnord.dk';
 
