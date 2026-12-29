@@ -1,7 +1,7 @@
 <?php
 /**
  * Callback fra QuickPay — kaldes, når et kort er godkendt (abonnement),
- * eller når et årligt træk er afgjort (betaling).
+ * eller når et halvårligt træk er afgjort (betaling).
  *
  * Svaret tjekkes mod kontoens private nøgle (QuickPay-Checksum-Sha256);
  * uden gyldig signatur sker der intet. Selve rettelserne ligger i
