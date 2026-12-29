@@ -215,8 +215,9 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 - **Filtre** med nul husstande skjules (undtagen det valgte).
 - **Listen:** Sommerhus · Login · Beboere · *år* · Ejer · Ret. Kolonnen med året er
   kontingentboksen (se nedenfor). *Ejer* er grøn/rød efter tjekket mod OIS, og
-  gul, når ingen på adressen har mail, telefon eller hjemmeadresse i kartoteket
-  (`admin_mangler_kontakt()`). Rød vejer tungest.
+  gul, når ingen på adressen har en mail (`admin_mangler_kontakt()`). Rød vejer
+  tungest. *Tlf* ved siden af ringer op — eller er lilla, når ingen har et
+  telefonnummer, og fører så til Ret.
 
 ### Ejertjek (OIS)
 

@@ -51,17 +51,29 @@ foreach ($huse as $noegle => &$h) {
     $h['bfe'] = ejertjek_bfe($h);
     $h['ejertjek'] = ejertjek_status($h, $ejertjek[$noegle] ?? null, $h['bfe']);
 
-    // Mangler husstanden mail, telefon eller hjemmeadresse, bliver
-    // Ejer-knappen gul. Rød (ejeren står ikke hos OIS) vejer tungest og
-    // bliver rød — så står det, der mangler, bare i forklaringen.
+    // Har ingen på adressen en mail, bliver Ejer-knappen gul. Rød (ejeren
+    // står ikke hos OIS) vejer tungest og bliver rød. Alt, der mangler, står
+    // i forklaringen. Telefonen har sin egen knap ved siden af (lilla).
     $mangler = admin_mangler_kontakt($h);
     $h['ejerklasse'] = $h['ejertjek']['farve'];
+    $h['mangler_tlf'] = in_array('telefon', $mangler, true);
 
     if ($mangler !== []) {
         $h['ejertjek']['tekst'] .= "\nMangler i kartoteket: " . implode(', ', $mangler) . '.';
 
-        if ($h['ejerklasse'] !== 'nej') {
+        if (in_array('mail', $mangler, true) && $h['ejerklasse'] !== 'nej') {
             $h['ejerklasse'] = 'gul';
+        }
+    }
+
+    // Det første telefonnummer på adressen — til Tlf-knappen.
+    $h['tlf'] = null;
+
+    foreach ($h['personer'] as $p) {
+        foreach (['telefon', 'telefon2'] as $f) {
+            if ($h['tlf'] === null && trim((string)($p[$f] ?? '')) !== '') {
+                $h['tlf'] = ['nummer' => trim((string)$p[$f]), 'navn' => (string)$p['kontaktperson']];
+            }
         }
     }
 }
@@ -419,14 +431,23 @@ $kAfviste = $kStmt->fetchAll();
   a.lille:hover, button.lille:hover:not(:disabled), .ejer:hover { background: rgba(150,210,255,0.2); }
   button.ejer { color: rgba(255,255,255,0.7); border-style: dashed; }
   /* Ejertjekket mod OIS: grøn = en fra kartoteket står som ejer, rød = ingen,
-     gul = ejeren passer, men der mangler mail, telefon eller hjemmeadresse. */
+     gul = ejeren passer, men ingen på adressen har en mail. */
   a.ejer.ok { color: #dcffe4; background: rgba(60,170,95,0.4); border-color: rgba(140,230,170,0.75); }
   a.ejer.ok:hover { background: rgba(60,170,95,0.6); }
   a.ejer.nej { color: #ffe0e0; background: rgba(200,60,60,0.45); border-color: rgba(255,150,150,0.75); }
   a.ejer.nej:hover { background: rgba(200,60,60,0.65); }
-  /* Gul: der mangler mail, telefon eller hjemmeadresse i kartoteket. */
+  /* Gul: ingen på adressen har en mail i kartoteket. */
   .ejer.gul { color: #fff4d6; background: rgba(215,160,30,0.5); border-color: rgba(255,210,110,0.8); }
   .ejer.gul:hover { background: rgba(215,160,30,0.7); }
+  /* Tlf ved siden af Ejer: lilla = ingen på adressen har et telefonnummer. */
+  a.tlf {
+    display: inline-block; white-space: nowrap; font: inherit; font-size: 0.84rem; margin-left: 6px;
+    color: #cfe9ff; text-decoration: none; border: 1px solid rgba(255,255,255,0.28); border-radius: 8px;
+    padding: 4px 12px;
+  }
+  a.tlf:hover { background: rgba(150,210,255,0.2); }
+  a.tlf.lilla { color: #f1e4ff; background: rgba(140,80,210,0.5); border-color: rgba(200,160,255,0.8); }
+  a.tlf.lilla:hover { background: rgba(140,80,210,0.7); }
 
 
   /* ---------- Toppen: Ejendomsmæglere | Admin | Overblik ---------- */
@@ -933,6 +954,16 @@ $kAfviste = $kStmt->fetchAll();
                             echo $e($h['adresse'] . ', ' . HBN_POSTNR . ' ' . HBN_BY);
                         ?>" title="Kopierer adressen og åbner boligejer.dk">Find ejer</button>
                       <?php endif; ?>
+                      <?php if ($h['personer'] !== []): ?>
+                        <?php if ($h['tlf'] !== null): ?>
+                          <?php $tel = sms_msisdn($h['tlf']['nummer']); ?>
+                          <a class="tlf" href="tel:<?php echo $e($tel !== null ? '+' . $tel : preg_replace('/[^0-9+]/', '', $h['tlf']['nummer'])); ?>"
+                             title="<?php echo $e('Ring til ' . $h['tlf']['navn'] . ': ' . $h['tlf']['nummer']); ?>">Tlf</a>
+                        <?php else: ?>
+                          <a class="tlf lilla" href="beboer-ret.php?id=<?php echo (int)$h['personer'][0]['id']; ?>"
+                             title="Ingen på adressen har et telefonnummer — tryk for at skrive det under Ret">Tlf</a>
+                        <?php endif; ?>
+                      <?php endif; ?>
                     </td>
                   <?php endif; ?>
 
@@ -1034,8 +1065,9 @@ $kAfviste = $kStmt->fetchAll();
         Ejer-knappen er <b style="color:#9fe6b4;">grøn</b>, når mindst én fra
         kartoteket står som ejer hos OIS, og <b style="color:#ffb0b0;">rød</b>,
         når ingen af dem gør. Den er <b style="color:#ffd98a;">gul</b>, når ejeren
-        passer (eller ikke er tjekket), men ingen på adressen har mail, telefon
-        eller hjemmeadresse i kartoteket. Uden farve er den ikke tjekket endnu,
+        passer (eller ikke er tjekket), men ingen på adressen har en mail i
+        kartoteket. <b style="color:#d9b8ff;">Tlf</b> ved siden af er lilla, når
+        ingen har et telefonnummer. Uden farve er Ejer ikke tjekket endnu,
         eller OIS kunne ikke svare — hold musen over knappen for at se navnene,
         og hvad der mangler.
         <?php if ($sidstTjekket): ?>
