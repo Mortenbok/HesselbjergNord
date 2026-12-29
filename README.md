@@ -308,7 +308,7 @@ kan et bestyrelsesmedlem tage rollen på siden; derefter gives den videre under
 - **Beholdninger** er der, hvor pengene står: *Bank* og *Clearhaus
   (kortbetalinger)* — penge, kortene er trukket for, men som endnu ikke er
   udbetalt. Hver har en startsaldo pr. 1. januar i startåret.
-- **Ny udgift** (formularen øverst under *Poster*) er kun til udgifter — beløbet
+- **Ny postering** (formularen øverst under *Poster*) er kun til udgifter — beløbet
   trækkes altid fra beholdningen. **Indbetalinger** (kontingent via bank,
   Clearhaus' udbetalinger, renter) kommer ind med bankens fil i boksen
   **Bankafstemning** lige under, typisk to gange om året efter trækdatoerne.

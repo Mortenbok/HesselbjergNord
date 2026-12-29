@@ -765,7 +765,7 @@ $typeNavn = ['indtaegt' => 'Indtægt', 'udgift' => 'Udgift', 'overfoersel' => 'O
 ?>
     <?php if ($kanRette && !$aarLukket): ?>
       <div class="panel ikke-print">
-        <h2>Ny udgift</h2>
+        <h2>Ny postering</h2>
         <form method="post" enctype="multipart/form-data" id="ny-post">
           <input type="hidden" name="csrf_token" value="<?php echo $e($csrf); ?>">
           <div class="gitter">
