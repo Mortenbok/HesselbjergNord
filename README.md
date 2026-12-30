@@ -143,7 +143,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `admin.php` | Ejendomsmæglere · Admin · Overblik, filtre, husstandslisten, kontingentindstillinger |
 | `beboer-ret.php` | Ret/opret én person; send login; husstandens kontingent |
 | `besked.php` | Send SMS og mail til beboerne; sendte beskeder grupperet pr. kanal og måned |
-| `telefon-breve.php` | Printbare breve med personlig QR-kode til alle uden telefonnummer (`?id=` for én). Kortet *QR-breve* på admin fører hertil |
+| `telefon-breve.php` | Printbare breve med personlig QR-kode til ejere uden telefonnummer (ikke medejere) (`?id=` for én). Kortet *QR-breve* på admin fører hertil |
 | `beboer-import.php` | Læg bestyrelsens regneark ind i kartoteket (filen uploades — aldrig i git) |
 | `bogfoering.php` | Regnskab: poster, banklinjer, årsregnskab, indstillinger. Kun bogholderen bogfører |
 | `bilag.php` | Viser et regnskabsbilag (kvittering/faktura) — kun for bestyrelsen |
@@ -184,7 +184,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 - Kartoteket fyldes fra bestyrelsens regneark (`beboer-import.php`) og fra
   `ny-beboer.php`. Retter man i hånden, sker det på `beboer-ret.php`.
 - **Manglende telefonnumre** hentes med brev: `telefon-breve.php` laver ét brev
-  pr. person uden telefon (og uden telefon 2) med en personlig QR-kode til
+  pr. ejer uden telefon (og uden telefon 2) — medejere er ikke med — med en personlig QR-kode til
   `telefon.php`. Koden (`tlf_kode`, 16 tegn) virker i 180 dage, genbruges, hvis
   brevet printes igen, og slettes, når nummeret er gemt. Brevet sendes til
   hjemmeadressen, ellers sommerhuset.

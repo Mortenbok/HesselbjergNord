@@ -130,7 +130,7 @@ foreach (array_keys($filtre) as $f) {
 
 $viste = array_filter($huse, static fn($h) => $passer($h, $vis) && admin_soeg($h, $soeg));
 
-// Personer uden telefonnummer — dem, der kan få et QR-brev (telefon-breve.php).
+// Ejere uden telefonnummer — dem, der kan få et QR-brev (telefon-breve.php).
 $udenTlf = count(beboer_uden_telefon($pdo));
 
 // Til oversigten: hvad mangler der, talt i husstande.
@@ -787,7 +787,7 @@ $kAfviste = $kStmt->fetchAll();
           <a class="ov <?php echo $udenTlf > 0 ? 'advar' : 'god'; ?>" href="telefon-breve.php">
             <span class="ov-tal"><?php echo $udenTlf; ?></span>
             <span class="ov-navn">QR-breve</span>
-            <span class="ov-under"><?php echo $udenTlf > 0 ? 'personer uden telefonnummer · print brevene' : 'alle har et telefonnummer'; ?></span>
+            <span class="ov-under"><?php echo $udenTlf > 0 ? 'ejere uden telefonnummer · print brevene' : 'alle ejere har et telefonnummer'; ?></span>
           </a>
           <a class="ov" href="#maegler">
             <span class="ov-tal"><?php echo count($maeglereAktive); ?></span>

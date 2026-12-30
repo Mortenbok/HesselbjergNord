@@ -1,7 +1,7 @@
 <?php
 /**
- * Telefonbreve — printbare breve med en personlig QR-kode til hver person,
- * der mangler et telefonnummer i kartoteket.
+ * Telefonbreve — printbare breve med en personlig QR-kode til hver ejer,
+ * der mangler et telefonnummer i kartoteket. Medejere får ikke brev.
  *
  * QR-koden fører til telefon.php med personens egen kode, så de kun kan
  * rette deres eget nummer. Koden laves første gang, brevet vises, og
@@ -12,7 +12,7 @@
  *
  * INDEHOLDER PERSONOPLYSNINGER. Kun for bestyrelsen, noindex.
  *
- *   telefon-breve.php        alle, der mangler et nummer
+ *   telefon-breve.php        alle ejere, der mangler et nummer
  *   telefon-breve.php?id=12  kun én person
  */
 
@@ -133,15 +133,15 @@ foreach ($personer as $p) {
     <a href="admin.php?vis=oplysninger">← Admin</a>
     <?php if ($breve !== []): ?>
       <button type="button" onclick="window.print()">Print <?php echo count($breve); ?> brev<?php echo count($breve) === 1 ? '' : 'e'; ?></button>
-      <span class="smaat">Ét brev pr. person uden telefonnummer. Linket virker én gang og udløber efter
-        <?php echo BEBOER_TLF_DAGE; ?> dage. Når nummeret er skrevet ind, forsvinder personen fra listen.</span>
+      <span class="smaat">Ét brev pr. ejer uden telefonnummer (medejere er ikke med). Linket virker én gang og udløber efter
+        <?php echo BEBOER_TLF_DAGE; ?> dage. Når nummeret er skrevet ind, forsvinder ejeren fra listen.</span>
     <?php endif; ?>
   </div>
 
   <?php if ($breve === []): ?>
     <div class="tom">
-      <h1>Ingen mangler et telefonnummer</h1>
-      <p>Alle i kartoteket har et telefonnummer. Der er ingen breve at printe.</p>
+      <h1>Ingen ejere mangler et telefonnummer</h1>
+      <p>Alle ejere i kartoteket har et telefonnummer. Der er ingen breve at printe.</p>
     </div>
   <?php endif; ?>
 

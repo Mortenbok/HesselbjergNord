@@ -214,18 +214,17 @@ function beboer_gem_oplysninger(PDO $pdo, int $id, array $data): void
 }
 
 /**
- * Personer uden telefonnummer — dem, der skal have et QR-brev. Sorteret
- * efter sommerhusadresse.
+ * Ejere uden telefonnummer — dem, der skal have et QR-brev. Medejere er
+ * ikke med. Sorteret efter sommerhusadresse.
  */
 function beboer_uden_telefon(PDO $pdo): array
 {
     $raekker = $pdo->query(
         "SELECT * FROM beboerkartotek
-          WHERE TRIM(telefon) = '' AND TRIM(telefon2) = ''"
+          WHERE forhold = 'ejer' AND TRIM(telefon) = '' AND TRIM(telefon2) = ''"
     )->fetchAll();
 
-    usort($raekker, static fn($a, $b) => strnatcasecmp($a['sommerhusadresse'], $b['sommerhusadresse'])
-        ?: ($a['forhold'] === 'ejer' ? 0 : 1) <=> ($b['forhold'] === 'ejer' ? 0 : 1));
+    usort($raekker, static fn($a, $b) => strnatcasecmp($a['sommerhusadresse'], $b['sommerhusadresse']));
 
     return $raekker;
 }
