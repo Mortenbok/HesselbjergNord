@@ -321,6 +321,16 @@ try {
             ADD COLUMN kode_brugt_at DATETIME NULL DEFAULT NULL AFTER kode_sendt_antal");
     }
 
+    // Personlige QR-links til dem, der mangler et telefonnummer. Koden står
+    // på et printet brev og bruges én gang på telefon.php. Se
+    // beboer_tlf_kode() i includes/beboer.php.
+    if (!in_array('tlf_kode', $bk, true)) {
+        $pdo->exec("ALTER TABLE beboerkartotek
+            ADD COLUMN tlf_kode VARCHAR(16) NULL DEFAULT NULL AFTER kode_brugt_at,
+            ADD COLUMN tlf_kode_udloeb DATETIME NULL DEFAULT NULL AFTER tlf_kode,
+            ADD UNIQUE KEY uniq_beboer_tlf_kode (tlf_kode)");
+    }
+
     if (!in_array('bfe', $bk, true)) {
         $pdo->exec("ALTER TABLE beboerkartotek
             ADD COLUMN bfe VARCHAR(12) NOT NULL DEFAULT '' AFTER rolle");

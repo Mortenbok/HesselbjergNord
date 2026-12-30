@@ -183,11 +183,16 @@ CREATE TABLE IF NOT EXISTS beboerkartotek (
   kode_sendt_antal INT NOT NULL DEFAULT 0,
   -- Koden virker kun én gang: sættes, når loginnet er oprettet.
   kode_brugt_at DATETIME NULL DEFAULT NULL,
+  -- Personligt QR-link på et printet brev til dem uden telefonnummer
+  -- (telefon-breve.php / telefon.php). Ryddes, når nummeret er gemt.
+  tlf_kode VARCHAR(16) NULL DEFAULT NULL,
+  tlf_kode_udloeb DATETIME NULL DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uniq_beboer_token (token),
   UNIQUE KEY uniq_beboer_kode (kode),
+  UNIQUE KEY uniq_beboer_tlf_kode (tlf_kode),
   KEY idx_beboer_adresse (sommerhusadresse),
   KEY idx_beboer_mail (mail),
   KEY idx_beboer_status (status)

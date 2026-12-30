@@ -21,6 +21,12 @@ require_once __DIR__ . '/sms.php';   // beboer_modtagere() bruger sms_msisdn()
 /** Hvor længe et link fra bekræftelsesmailen virker. */
 const BEBOER_TOKEN_DAGE = 30;
 
+/** Hvor længe QR-linket på et printet telefonbrev virker. */
+const BEBOER_TLF_DAGE = 180;
+
+/** Tegn i QR-linkets kode — uden dem, der kan forveksles (0/o, 1/l/i). */
+const BEBOER_TLF_TEGN = 'abcdefghjkmnpqrstuvwxyz23456789';
+
 /**
  * Kartotekets felter — ét sted, som både importen, listen og rettesiden
  * retter sig efter.
@@ -205,6 +211,62 @@ function beboer_gem_oplysninger(PDO $pdo, int $id, array $data): void
         ':status' => 'aktiv',
         ':id' => $id,
     ]);
+}
+
+/**
+ * Personer uden telefonnummer — dem, der skal have et QR-brev. Sorteret
+ * efter sommerhusadresse.
+ */
+function beboer_uden_telefon(PDO $pdo): array
+{
+    $raekker = $pdo->query(
+        "SELECT * FROM beboerkartotek
+          WHERE TRIM(telefon) = '' AND TRIM(telefon2) = ''"
+    )->fetchAll();
+
+    usort($raekker, static fn($a, $b) => strnatcasecmp($a['sommerhusadresse'], $b['sommerhusadresse'])
+        ?: ($a['forhold'] === 'ejer' ? 0 : 1) <=> ($b['forhold'] === 'ejer' ? 0 : 1));
+
+    return $raekker;
+}
+
+/**
+ * Personens kode til QR-linket. En gyldig kode genbruges, så et brev, der
+ * printes igen, har samme kode som det første. Ellers laves en ny, og den
+ * virker i BEBOER_TLF_DAGE dage. 16 tegn af 31 mulige — umulig at gætte.
+ */
+function beboer_tlf_kode(PDO $pdo, array $p): string
+{
+    if (!empty($p['tlf_kode']) && $p['tlf_kode_udloeb'] !== null && strtotime($p['tlf_kode_udloeb']) > time() + 30 * 86400) {
+        return (string)$p['tlf_kode'];
+    }
+
+    $kode = '';
+
+    for ($i = 0; $i < 16; $i++) {
+        $kode .= BEBOER_TLF_TEGN[random_int(0, strlen(BEBOER_TLF_TEGN) - 1)];
+    }
+
+    $pdo->prepare('UPDATE beboerkartotek SET tlf_kode = :k, tlf_kode_udloeb = :u WHERE id = :id')
+        ->execute([':k' => $kode, ':u' => date('Y-m-d H:i:s', strtotime('+' . BEBOER_TLF_DAGE . ' days')), ':id' => (int)$p['id']]);
+
+    return $kode;
+}
+
+/** Personen bag koden fra QR-linket, eller null, hvis koden er forkert eller udløbet. */
+function beboer_find_tlf_kode(PDO $pdo, string $kode): ?array
+{
+    $kode = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $kode) ?? '');
+
+    if (strlen($kode) !== 16) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare('SELECT * FROM beboerkartotek WHERE tlf_kode = :k AND tlf_kode_udloeb > NOW() LIMIT 1');
+    $stmt->execute([':k' => $kode]);
+    $r = $stmt->fetch();
+
+    return $r ?: null;
 }
 
 /** Adressen på det link, beboeren får i mailen. */

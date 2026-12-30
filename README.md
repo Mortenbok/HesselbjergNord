@@ -78,6 +78,7 @@ tools/              Værktøjer, der IKKE lægges på serveren (se LAESMIG.md i 
 public_html/        Selve hjemmesiden — det, der lægges op
   includes/         Fælles logik og hemmeligheder (spærret udefra)
   maegler/          Det korte mæglerlink: /maegler/XXXX-XXXX-XXXX-XXXX
+  js/qrcode.js      QR-koder i browseren (qrcode-generator, MIT) — til telefon-breve.php
   uploads/          Medlemsbilleder og dokumenter (spærret, ikke i git)
   dokumenter/       Den underskrevne vedtægts-PDF (spærret, serveres af vedtaegter.php)
 TODO.md             Hvad der mangler (SEO, billeder m.m.)
@@ -123,6 +124,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `hjertestarter.html` | Hjertestarteren |
 | `ny-beboer.php` | Ny beboer tilmelder sig kartoteket |
 | `adgang.php` | Hvor login-koden fra mail eller postkort fører hen |
+| `telefon.php` | Hvor QR-koden på telefonbrevet fører hen: personen skriver sit telefonnummer (og mail, hvis den mangler). Viser kun noget med en gyldig kode |
 | `handelsbetingelser.php` | Betingelser for kortbetaling: pris, trækdato, afmelding, kort, CVR. Offentlig, så indløseren kan gennemgå den. Linket fra kontingent.php (ikke fra forsiden) |
 
 ### Medlemmer (kræver login)
@@ -141,6 +143,7 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
 | `admin.php` | Ejendomsmæglere · Admin · Overblik, filtre, husstandslisten, kontingentindstillinger |
 | `beboer-ret.php` | Ret/opret én person; send login; husstandens kontingent |
 | `besked.php` | Send SMS og mail til beboerne; sendte beskeder grupperet pr. kanal og måned |
+| `telefon-breve.php` | Printbare breve med personlig QR-kode til alle uden telefonnummer (`?id=` for én). Kortet *QR-breve* på admin fører hertil |
 | `beboer-import.php` | Læg bestyrelsens regneark ind i kartoteket (filen uploades — aldrig i git) |
 | `bogfoering.php` | Regnskab: poster, banklinjer, årsregnskab, indstillinger. Kun bogholderen bogfører |
 | `bilag.php` | Viser et regnskabsbilag (kvittering/faktura) — kun for bestyrelsen |
@@ -180,6 +183,11 @@ TODO.md             Hvad der mangler (SEO, billeder m.m.)
   adresseteksten — når noget skal kobles til en husstand.
 - Kartoteket fyldes fra bestyrelsens regneark (`beboer-import.php`) og fra
   `ny-beboer.php`. Retter man i hånden, sker det på `beboer-ret.php`.
+- **Manglende telefonnumre** hentes med brev: `telefon-breve.php` laver ét brev
+  pr. person uden telefon (og uden telefon 2) med en personlig QR-kode til
+  `telefon.php`. Koden (`tlf_kode`, 16 tegn) virker i 180 dage, genbruges, hvis
+  brevet printes igen, og slettes, når nummeret er gemt. Brevet sendes til
+  hjemmeadressen, ellers sommerhuset.
 - **Roller kommer fra kartoteket:** står en persons mail på en række med
   bestyrelses-fluebenet, bliver personens login et bestyrelseslogin. Det sidste
   bestyrelseslogin kan aldrig miste rollen (ellers kunne ingen komme ind på admin).
@@ -387,6 +395,7 @@ forklaring — uden værdien.
 | Mæglerlink og mæglercookie | Kun SHA-256-hash |
 | Kortnumre | Slet ikke — de ligger kun hos QuickPay |
 | Personlige login-koder | Engangs: brændes, når de bruges |
+| QR-koder på telefonbreve | Engangs: slettes, når nummeret er gemt; udløber efter 180 dage |
 
 Koder dannes med `random_int`/`random_bytes`, og sammenligninger med `hash_equals`.
 
